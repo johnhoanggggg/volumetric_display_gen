@@ -87,6 +87,11 @@ canvas.mini{width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;displ
 const A = window.AlignmentCore, B = window.BlockCore, V = A._vec, $ = (i) => document.getElementById(i);
 const W = 1280, H = 720, BACK = 25, NEED = 16, GOOD = 24;
 const POSE = ['tx', 'ty', 'tz', 'rx', 'ry', 'rz'];
+/* The lens is measured too: a real projector's field of view can be degrees off its nominal value, and
+   most throw the picture upwards (a shifted optical axis), which no position or angle can imitate. */
+const LENS = ['dhfov', 'dcx', 'dcy'], GLASS = ['dscale', 'dior'];
+const WIDE = { tx: 15, ty: 15, tz: 25, rx: 8, ry: 4, rz: 4, dhfov: 3, dcx: 40, dcy: 250, dscale: 0.02, dior: 0.02 };
+const fitTo = (o) => A.solve(S.rig, o, { free: o.length < 8 ? POSE : o.length < 20 ? POSE.concat(LENS) : POSE.concat(LENS, GLASS), sigmaPx: 0.8, priors: o.length < 8 ? undefined : WIDE });
 const S = { cfg: null, dxf: null, conf: null, pts: null, rig: null, rows: [], order: [], reads: {}, at: 0, off: 0, wide: 3, show: 'black', fit: null, truth: null, sets: {}, wanted: null, name: 'block', colour: [0, 255, 0], inset: true };
 const mask = new Uint8Array(W * H);
 
@@ -102,14 +107,17 @@ function load() {
     const first = B.chooseTargets(S.rows);
     if (first.length < 8) throw Error('the DXF has no alignment border that matches this config');
     S.order = first.concat(S.rows.filter((r) => r.points.length >= 15 && !first.includes(r)));
-    S.name = 'block-' + S.pts.length; S.kept = null;
+    S.name = 'block-' + S.pts.length + '-v2'; S.kept = null;
     const h = S.conf.rig.glass.half_mm, zb = Math.abs(S.rows[0].points[0][2]);
     const layer = (s) => new Set(S.pts.flatMap((p, i) => (s * p[2] > zb - 0.6 && s * p[2] < zb - 0.004 ? [i] : [])));
     S.sets = { 'Front layer': layer(1), 'Back layer': layer(-1), ...S.extra };
-    try { const o = JSON.parse(localStorage.getItem(S.name)); if (o && !S.truth) S.reads = o; } catch {}
+    if (!S.truth) {
+      let o = null; try { o = JSON.parse(localStorage.getItem(S.name)); const g = JSON.parse(localStorage.getItem(S.name + '-rig')); if (g) S.rig = g; } catch {}
+      S.reads = o || (window.BLOCK && BLOCK.readings) || {};
+    }
     const n = h.map((v) => +(2 * v).toFixed(1));
     $('blk').textContent = `${n.join(' × ')} mm block, ${S.pts.length.toLocaleString('en')} points, ${S.rows.length} border rows found.`; $('blk').className = '';
-    const m = A.makeModel(S.rig, {}), z = V.matVec(m.R, [0, 0, 1]), tilt = Math.asin(z[1]) * 180 / Math.PI, turn = Math.atan2(z[0], z[2]) * 180 / Math.PI;
+    const m = A.makeModel(B.backedOff(S.conf.rig, BACK), {}), z = V.matVec(m.R, [0, 0, 1]), tilt = Math.asin(z[1]) * 180 / Math.PI, turn = Math.atan2(z[0], z[2]) * 180 / Math.PI;
     const side = (v, a, b) => `${Math.abs(v).toFixed(0)} mm ${v >= 0 ? a : b}`;
     $('where').textContent = `Put the lens ${(m.C[2] - h[2]).toFixed(0)} mm in front of the ${n[0]} × ${n[1]} face and ${side(m.C[1], 'above', 'below')} its middle${Math.abs(m.C[0]) > 0.5 ? ', ' + side(m.C[0], 'to the right', 'to the left') : ''}, tilted ${Math.abs(tilt).toFixed(0)}° ${tilt >= 0 ? 'down' : 'up'}${Math.abs(turn) > 0.5 ? ` and turned ${Math.abs(turn).toFixed(0)}°` : ''}. That is ${BACK} mm further back than the design on purpose, so the whole border fits in the picture. The dotted cloud is narrower at the front, and narrower on the edge nearest the projector: use that to put the block the right way round.`;
     $('rest').hidden = false;
@@ -134,7 +142,7 @@ function solve() {
   // time, but only while enough others remain and never more than a fifth of the readings
   for (;;) {
     const use = k.filter((i) => !S.out.has(i));
-    S.fit = A.solve(S.rig, use.map((i) => S.reads[i]), { free: POSE, sigmaPx: 0.8 });
+    S.fit = fitTo(use.map((i) => S.reads[i]));
     S.err = Object.fromEntries(k.map((i) => [i, miss(i)]));
     const e = use.map((i) => S.err[i]).sort((a, b) => a - b), w = use.reduce((a, b) => (S.err[a] > S.err[b] ? a : b));
     if (use.length <= NEED || S.out.size + 1 > k.length / 5 || S.err[w] < Math.max(3, 4.5 * e[e.length >> 1])) break;
@@ -162,7 +170,11 @@ function move(d) { if (S.show !== 'line') start(); S.off += d; render(); }
 function back() { const last = Object.keys(S.reads).map(Number).sort((a, b) => S.order.indexOf(S.order[a]) - S.order.indexOf(S.order[b])).pop(); if (last === undefined) return; delete S.reads[last]; keep(); solve(); S.at = last; start(); }
 // clears every reading; until something new is recorded, the same key or button brings them back
 function reset() {
-  if (count()) { S.kept = S.reads; S.reads = {}; } else if (S.kept) { S.reads = S.kept; S.kept = null; } else return;
+  if (count()) {
+    // the next calibration starts from the projector just measured, so its rows are close by
+    if (count() >= NEED && S.fit.rms < 1.6) { const q = A.solvedRig(S.rig, S.fit.params); S.rig = { ...S.rig, projector: { position: q.position_mm, rotation: q.rotation }, hfov_deg: q.hfov_deg, cx: q.cx, cy: q.cy }; if (!S.truth) try { localStorage.setItem(S.name + '-rig', JSON.stringify(S.rig)); } catch {} }
+    S.kept = S.reads; S.reads = {};
+  } else if (S.kept) { S.reads = S.kept; S.kept = null; } else return;
   keep(); solve(); S.at = nextOpen(0); start();
 }
 const label = (r) => `${{ left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' }[r.side]} side, ${r.back ? 'back' : 'front'} layer`;
@@ -258,15 +270,15 @@ pick('fimg', async (f) => {
 });
 const down = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 $('png').onclick = () => frame.toBlob((b) => down(b, (S.pat || S.show).replace(/\W+/g, '_') + '_aligned.png'));
-$('save').onclick = () => down(new Blob([JSON.stringify({ tool: 'block.html', readings: S.reads, points: S.pts.length, back_off_mm: BACK, params: S.fit && S.fit.params, rms_px: S.fit && S.fit.rms, solved: S.fit && A.solvedRig(S.rig, S.fit.params) }, null, 1)], { type: 'application/json' }), 'block_alignment.json');
+$('save').onclick = () => down(new Blob([JSON.stringify({ tool: 'block.html', practice: !!S.truth, readings: S.reads, points: S.pts.length, back_off_mm: BACK, params: S.fit && S.fit.params, rms_px: S.fit && S.fit.rms, solved: S.fit && A.solvedRig(S.rig, S.fit.params) }, null, 1)], { type: 'application/json' }), 'block_alignment.json');
 pick('fres', async (f) => { const o = JSON.parse(await f.text()); if (!o.readings || o.points !== S.pts.length) throw Error('it is not an alignment for this block'); S.reads = o.readings; S.kept = null; keep(); solve(); S.at = nextOpen(0); start(); say('Alignment loaded.'); });
 
 /* ---------- practice: a hidden projector pose, seen through the 3D view ---------- */
 $('practice').onclick = () => {
   if (S.truth) { S.truth = null; S.reads = {}; $('practice').setAttribute('aria-pressed', false); load(); return; }
   if (!S.conf) { $('blk').textContent = 'Load the config and DXF first, then practise on that block.'; return; }
-  const u = (a) => (Math.random() * 2 - 1) * a; let t, m;
-  do { t = { tx: u(3), ty: u(2), tz: u(4), rx: u(1), ry: u(1), rz: u(1), dior: 0.017, dhfov: u(0.2) }; m = A.makeModel(S.rig, t); } while (S.order.some((r) => { const q = A.pointToPixel(m, r.points[r.points.length >> 1]); return q[0] < 12 || q[0] > W - 12 || q[1] < 12 || q[1] > H - 12; }));
+  const u = (a) => (Math.random() * 2 - 1) * a; let t, m; S.rig = B.backedOff(S.conf.rig, BACK);
+  do { t = { tx: u(3), ty: u(2), tz: u(4), rx: u(1), ry: u(1), rz: u(1), dior: 0.017, dhfov: u(2), dcx: u(20), dcy: u(200) }; t.rx += t.dcy / 34; t.ry -= t.dcx / 34; m = A.makeModel(S.rig, t); } while (S.order.some((r) => { const q = A.pointToPixel(m, r.points[r.points.length >> 1]); return q[0] < 12 || q[0] > W - 12 || q[1] < 12 || q[1] > H - 12; }));
   S.truth = t; S.reads = {}; S.kept = null; S.uvT = S.pts.map((p) => A.pointToPixel(m, p)); $('practice').setAttribute('aria-pressed', true);
   solve(); S.at = 0; say(''); start();
 };
@@ -338,13 +350,14 @@ function render() {
     const [inward, along] = arrows(), o = S.off;
     $('pos').innerHTML = `Light is <b>${Math.abs(o)} px ${o < 0 ? 'inside' : o > 0 ? 'outside' : 'from'}</b> the expected place. <kbd>${inward}</kbd> moves it inwards. ${along.split(' ').map((x) => `<kbd>${x}</kbd>`).join(' ')} slide it along the row.`;
   }
-  const n = count(), r = S.order[S.at], fitOk = n >= NEED && S.fit.rms < 1.6, left = S.out ? S.out.size : 0, bad = Object.entries(S.err || {}).filter(([i, e]) => S.out.has(i) || (n >= 8 && e > Math.max(2.5, 2.5 * S.fit.rms)));
+  const n = count(), r = S.order[S.at], fitOk = n >= NEED && S.fit.rms < 1.6, left = S.out ? S.out.size : 0, bad = Object.entries(S.err || {}).filter(([i, e]) => S.out.has(i) || (n >= 8 && e > Math.max(3, 2.5 * S.fit.rms)));
   $('now').innerHTML = `<b>${label(r)}, ${place(r)}</b><span class="soft">${n === S.order.length ? 'Every row is recorded. Go on to Show it below. ' : S.show === 'line' ? `Row ${S.at + 1} of ${S.order.length}. ` : 'Paused. Press Enter to go back to this row. '}${n} recorded, ${n < NEED ? NEED - n + ' more needed' : n < GOOD ? 'enough to try, ' + (GOOD - n) + ' more is better' : 'plenty'}.</span>${S.at in S.reads && S.show === 'line' && n < S.order.length ? '<br><span class="soft">Measuring this row again.</span>' : ''}`;
   $('reset').textContent = !n && S.kept ? 'Undo start again' : 'Start again'; $('reset').disabled = !n && !S.kept;
   $('wide').textContent = `Width: ${S.wide} px`;
   $('chips').innerHTML = '';
   for (const i of Object.keys(S.reads)) { const b = document.createElement('button'), q = S.order[i], o = bad.some(([k]) => k === i); b.textContent = `${q.side} ${q.back ? 'back' : 'front'}${o ? `, ${S.err[i].toFixed(0)} px out` : ''}`; if (o) b.className = 'off'; b.title = 'Measure this row again'; b.onclick = () => { S.at = +i; start(); }; $('chips').append(b); }
   $('fit').innerHTML = n < 4 ? '' : left && bad.length === left ? `${left === 1 ? 'One reading does' : left + ' readings do'} not agree with the rest, so ${left === 1 ? 'it is' : 'they are'} left out. The other ${n - left} agree to ${S.fit.rms.toFixed(1)} px${fitOk ? ', which is enough to carry on' : ''}.` : bad.length ? `<span class="warn">${bad.length === 1 ? 'One reading does not agree with the rest. Click it above and measure it again.' : bad.length + ' readings do not agree with the rest. Click each red one above and measure it again.'}</span>` : n >= NEED && !fitOk ? `<span class="warn">Readings disagree by ${S.fit.rms.toFixed(1)} px, too much to trust. Several rows were probably mistaken for others.</span>` : `Readings agree to ${S.fit.rms.toFixed(1)} px.`;
+  if (fitOk) { const q = A.solvedRig(S.rig, S.fit.params), h = S.conf.rig.glass.half_mm; $('fit').innerHTML += `<br><span class="soft">Lens found ${(q.position_mm[2] - h[2]).toFixed(0)} mm in front of the face and ${Math.abs(q.position_mm[1]).toFixed(0)} mm ${q.position_mm[1] >= 0 ? 'above' : 'below'} its middle, ${q.hfov_deg.toFixed(1)}° wide.</span>`; }
   $('ready').textContent = fitOk ? 'Start with the front layer. Seen from the side, every dot should sit on one flat sheet just behind the front face.' : n >= NEED ? 'The readings disagree too much to trust this yet.' : `You can look now, but it needs at least ${NEED} readings to line up.`;
   document.querySelectorAll('[data-show]').forEach((b) => b.setAttribute('aria-pressed', S.show === b.dataset.show));
   [...$('pats').children].forEach((b) => b.setAttribute('aria-pressed', S.show === 'points' && S.pat === b.textContent));

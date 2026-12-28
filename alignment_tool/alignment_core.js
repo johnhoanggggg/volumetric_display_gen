@@ -262,7 +262,8 @@
   //               row of points is found by sweeping a line across it.
   // opts.free:    parameter keys to estimate (default: the 6 pose DOF)
   // opts.sigmaPx: expected reading noise (px), default 0.5
-  // opts.priors:  false to disable the weak priors
+  // opts.priors:  false to disable the weak priors, or { key: width } to
+  //               replace the default widths of some of them
   function solve(rig, observations, opts) {
     opts = opts || {};
     const free = opts.free || PARAMS.filter((p) => p.free).map((p) => p.key);
@@ -289,7 +290,7 @@
         if (!uv) { r.push(1e3, 1e3); continue; }
         r.push((uv[0] - ob.uv[0]) / sigmaPx, (uv[1] - ob.uv[1]) / sigmaPx);
       }
-      if (usePriors) defs.forEach((d, i) => r.push(x[i] / d.prior));
+      if (usePriors) defs.forEach((d, i) => r.push(x[i] / ((opts.priors && opts.priors[d.key]) || d.prior)));
       return r;
     };
     const cost = (r) => r.reduce((s, v) => s + v * v, 0);
