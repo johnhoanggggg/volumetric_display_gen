@@ -84,7 +84,7 @@ Open `alignment_tool/block.html` in Chrome or Edge and load the two files. The a
 1. Put the projector 25 mm further back than the design (the page gives the numbers), so that even a rough placement keeps all four sides of the border inside the picture. **Edge strips** lights only the rim of the picture, which must fall outside the border: no short rows should glow just behind the front face, well in from the block's edges. Dots right along the block's edges belong to the safe-zone outline and can be ignored. If the border is cut off, shift towards that side or move further back. This matters: losing a whole side makes the fit unreliable.
 2. Measure at least 16 rows, ideally 24. Readings that disagree with the rest are flagged and left out (up to a fifth of them). A miss of about 10 px usually means the edge of the main cloud was mistaken for the row.
    While you look for rows, the 3D view is also shown in the middle of the projector window, clear of the border, so everything can be done from there. It lights cloud dots in the middle of the block: press `V` to hide it. It hides itself when a finished picture is shown.
-   From 8 readings on, the fit also measures the lens (field of view and shifted optical axis), and from 20 the glass. This is not optional: the first real data set, 38 rows, fitted to 3.7 px with position and angle alone and to 0.9 px with the lens included. It gave a field of view of 34 to 35 degrees instead of 38 and an optical axis about 200 px below the middle of the picture.
+   From 8 readings on, the fit also measures the lens (field of view and shifted optical axis), and from 20 the glass. This is not optional: the first real data set, 38 rows, fitted to 3.7 px with position and angle alone and to 0.9 px with the lens included. It gave a field of view of 34 to 35 degrees instead of 38 and an optical axis about 200 px below the middle of the picture. A later wall test measured 38.0 degrees (75.5 cm wide at 109.5 cm), so the 34 degrees was the fit's way of absorbing a different glass index or shallower dots. Both descriptions give the same picture to within 0.6 px.
 3. Show **Front frame** and look from the side: broken lines around the edge of the cloud, all just behind the front face. Then **Clear dots**: 60 well separated dots at that same depth. If the frame is right but the clear dots are not, the middle of the picture is off: do the next step. **Front layer** has many more dots and is a test of sharpness as well.
 
    Distance matters for crowding. Every dot has its own 5 px cell only when seen from the lens position the cloud was designed for. In the example block the typical gap to the next dot falls to 3.9 px at 17 mm from that position and 3.3 px at 24 mm; with 2 px of blur, lighting one layer at 24 mm also lights about a thousand dots at other depths, however good the alignment. Within about 10 mm it stays near 5 px. Only the lens position counts for this, not its tilt or field of view.
@@ -99,13 +99,24 @@ Simulated on a real 120 x 80 x 30 mm design, with 0.3 degrees of HFOV error, a 5
 
 The original display this project follows (James Brown, "Solid State Volumetric Display") uses about 38,000 points with roughly 5 x 6 projector pixels each. The projector is aligned physically on a stack of positioning stages, and the setup was checked by mounting a small camera where the projector goes: from the right spot, the scattered dots line up into a regular grid. A phone camera held at the designed lens position gives the same check for any block made this way.
 
-## 6. Choosing the resolution
+## 6. A block that is easy to align
+
+`node alignment_tool/design_block.js <folder>` writes a DXF and a config for a 120 x 80 x 30 mm block built around alignment. Load both in `alignment_tool/block.html`.
+
+- **Cloud:** 13,864 dots, 7 px apart on a honeycomb, one per beam. Depths are arranged so dots stay apart when the projector is off: 0 % come within 3.5 px of another at 3 to 5 mm off. The older 5 x 5 px fill has 59 % at 4 mm sideways.
+- **Rows:** 16 around the frame, 50 px inside the picture with clear space around them, and 5 crosses inside the cloud. The crosses measure the bend of the picture in the middle, so the "make it go dark" step is only a check.
+- **Guide lines:** 8 lines of 14 dots, each along one beam. How far their dots spread apart in the fitted model gives the move back to the planned position (`bestMove`), typically within 2 mm once 20 or more rows are recorded.
+- **Glass index 1.6 on purpose:** K9 is 1.517, but the first block measured like 1.62 to 1.67 (or its dots are 7 to 10 % shallower than drawn). At 1.6 every row stays at least 30 px inside the picture for any index from 1.517 to 1.65. The projector's best distance then differs by up to 9 mm, which the tool reports.
+
+Simulated with a hidden pose, lens, glass and picture-bend error, a ball drawn 2 mm off position lights 0 % wrong dots (worst run 2 %) for a 4.6 px beam. The older block lights 23 to 36 % (worst 51 %), even after tuning. The price is fewer dots (13,864 against 35,280) and a slightly smaller image, about 87 x 46 mm at the front and 96 x 50 mm at the back. None of this has been etched yet.
+
+## 7. Choosing the resolution
 
 * After the pose solve, the residual error is under ~1 px. A point every 3–5 px with a ~1 px laser spot is therefore safe.
 * Dropping to a lower resolution only makes an *unmeasured* block work if the point spacing exceeds the physical error, which is ~15 px per mm here. Measuring is far cheaper than throwing away resolution.
 * Use both depths. Fiducials all on one plane cannot tell a sideways shift from a yaw or pitch; the front/back checkerboard provides that parallax.
 
-## 7. Further: per-point camera lookup table
+## 8. Further: per-point camera lookup table
 
 If residuals stay above ~1 px even with the principal point free, the remaining error is unmodelled. Possible causes are MEMS scan non-linearity, etch-machine distortion, or a non-flat face. The next step is measuring every point instead of fitting a model:
 

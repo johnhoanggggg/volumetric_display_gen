@@ -48,4 +48,16 @@ check(ok / want.size > 0.8 && bad / want.size < 0.1, `front layer: ${ok} of ${wa
 
 const cells = [...want].map((i) => keys[i]), dec = B.decodeOldImage(conf, pts, cells);
 check(dec.size === want.size && [...dec].every((i) => want.has(i)), 'old image cells map back to the right points');
+
+// ---------- a block from design_block.js ----------
+const D = require('./design_block.js'), nb = D.design({ sweeps: 25 }), nc = B.parseConfig(nb.config), np = B.parseDxf(D.toDxf(nb.points)).map(nc.toBlock);
+check(np.length === nb.points.length && np.every((p, i) => p.every((v, k) => Math.abs(v - nb.points[i][k]) < 0.001)), `designed block: ${np.length} points survive the DXF round trip`);
+const nrows = B.designRows(nc.design, np), lines = nc.design.guides.map((g) => np.slice(g.first, g.first + g.count)), cloud = np.slice(nc.design.cloud.first, nc.design.cloud.first + nc.design.cloud.count);
+const n0 = A.makeModel(nc.rig, {});
+check(nrows.every((r) => { const p = B.predictRow(n0, r), q = r.points.map((x) => A.pointToPixel(n0, x)); return q.every((x) => Math.abs((x[0] - p.uv[0]) * p.dir[0] + (x[1] - p.uv[1]) * p.dir[1]) < 0.1 && x[0] > 45 && x[0] < 1235 && x[1] > 45 && x[1] < 675); }), `${nrows.length} rows are straight and at least 45 px inside the picture`);
+const still = B.bestMove(n0, lines), away = B.bestMove(A.makeModel({ ...nc.rig, projector: { ...nc.rig.projector, position: A._vec.add(nc.rig.projector.position, [4, -3, 6]) } }, { rx: 1, dhfov: 1 }), lines).move;
+check(still.spread < 0.1 && Math.hypot(away[0] + 4, away[1] - 3, away[2] + 6) < 0.3, 'guide lines give the way back to the planned position');
+const crowded = (m) => { const uv = cloud.map((p) => A.pointToPixel(m, p)), g = new Map(), key = (q, a, b) => ((q[0] >> 3) + a) * 1000 + (q[1] >> 3) + b; uv.forEach((q, i) => { const k = key(q, 0, 0); if (!g.has(k)) g.set(k, []); g.get(k).push(i); }); return uv.filter((q, i) => { for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of g.get(key(q, a, b)) || []) if (j !== i && Math.hypot(uv[j][0] - q[0], uv[j][1] - q[1]) < 3.5) return true; return false; }).length / uv.length; };
+const wc = Math.max(...[[3, 0, 0], [0, 3, 0], [0, 0, 5], [-2, 2, 3]].map((d) => crowded({ ...n0, C: A._vec.add(n0.C, d) })));
+check(wc < 0.01, `with the projector 3 to 5 mm off, ${(100 * wc).toFixed(1)} % of dots come close to another`);
 process.exit(failures ? 1 : 0);

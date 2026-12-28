@@ -33,6 +33,7 @@
 
   // Config -> { rig, toBlock(worldPoint) }.  Throws with a readable reason.
   function parseConfig(cfg) {
+    if (cfg && cfg.design) return { rig: cfg.design.rig, design: cfg.design, toBlock: (p) => [p[0] * 1000, p[2] * 1000, -p[1] * 1000] };   // design_block.js
     const pr = cfg && cfg.projector, gl = cfg && cfg.glass;
     if (!pr || !pr.camera_matrix_world || !gl || !gl.local_bbox_min) {
       throw Error('this is not a config written by volemetric_display_gen.py');
@@ -107,6 +108,25 @@
       flush();
     }
     return rows;
+  }
+
+  // A block from design_block.js lists its own rows, already in measuring order.
+  const designRows = (design, pts) => design.rows.map((r) => Object.assign({}, r, { points: pts.slice(r.first, r.first + r.count), at: 0 }));
+
+  // How far the light has to move (block axes, mm) for every guide line to sit
+  // on one beam.  Each line is judged only by how its own dots spread apart, so
+  // lens angle, picture shape and glass index hardly matter.
+  function bestMove(model, lines) {
+    const at = (d) => { const m = Object.assign({}, model, { C: V.add(model.C, d), warp: null }), out = []; for (const l of lines) { const uv = l.map((p) => A.pointToPixel(m, p)); if (uv.some((q) => !q)) continue; for (const k of [0, 1]) { const a = uv.reduce((t, q) => t + q[k], 0) / uv.length; for (const q of uv) out.push(q[k] - a); } } return out; };
+    let d = [0, 0, 0];
+    for (let n = 0; n < 6; n++) {
+      const r = at(d), J = [0, 1, 2].map((i) => { const e = d.slice(); e[i] += 0.01; return at(e).map((v, k) => (v - r[k]) / 0.01); });
+      const M = J.map((a, i) => J.map((b) => a.reduce((t, v, k) => t + v * b[k], 0)).concat(-a.reduce((t, v, k) => t + v * r[k], 0)));
+      for (let i = 0; i < 3; i++) M[i][i] += 1e-6;
+      for (let i = 0; i < 3; i++) for (let k = 0; k < 3; k++) if (k !== i) { const f = M[k][i] / M[i][i]; for (let j = i; j < 4; j++) M[k][j] -= f * M[i][j]; }
+      d = d.map((v, i) => v + M[i][3] / M[i][i]);
+    }
+    return { move: d, spread: Math.max(...at([0, 0, 0]).map(Math.abs)) * 2 };
   }
 
   // Readings to take, in an order that pins the pose down early:
@@ -242,5 +262,5 @@
     return Object.assign({}, rig, { projector: { position: A.makeModel(rig, { tz: mm }).C, rotation: rig.projector.rotation } });
   }
 
-  return { W, H, parseDxf, parseConfig, findRows, chooseTargets, predictRow, reading, drawPoints, warpFrom, fitWarp, gaps, clearest, places, decodeOldImage, backedOff };
+  return { W, H, parseDxf, parseConfig, findRows, designRows, bestMove, chooseTargets, predictRow, reading, drawPoints, warpFrom, fitWarp, gaps, clearest, places, decodeOldImage, backedOff };
 });
