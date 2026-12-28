@@ -110,7 +110,9 @@ function load() {
     S.name = 'block-' + S.pts.length + '-v2'; S.kept = null;
     const h = S.conf.rig.glass.half_mm, zb = Math.abs(S.rows[0].points[0][2]);
     const layer = (s) => new Set(S.pts.flatMap((p, i) => (s * p[2] > zb - 0.6 && s * p[2] < zb - 0.004 ? [i] : [])));
-    S.sets = { 'Front layer': layer(1), 'Back layer': layer(-1), ...S.extra };
+    const rowDots = new Set(S.rows.filter((q) => !q.back).flatMap((q) => q.points)), front = layer(1);
+    // two checks that still work when neighbouring dots are too close together to light one at a time
+    S.sets = { 'Front frame': new Set(S.pts.flatMap((p, i) => (rowDots.has(p) ? [i] : []))), 'Clear dots': () => clearest(front), 'Front layer': layer(1), 'Back layer': layer(-1), ...S.extra };
     if (!S.truth) {
       let o = null; try { o = JSON.parse(localStorage.getItem(S.name)); const g = JSON.parse(localStorage.getItem(S.name + '-rig')); if (g) S.rig = g; } catch {}
       S.reads = o || (window.BLOCK && BLOCK.readings) || {};
@@ -255,7 +257,14 @@ setInterval(status, 700);
 const inset = () => { S.inset = !S.inset; $('inset').setAttribute('aria-pressed', S.inset); projView(); };
 $('inset').onclick = inset;
 document.querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => { S.show = b.dataset.show; render(); }; });
-const showSet = (n) => { S.wanted = S.sets[n]; S.pat = n; S.show = 'points'; say(''); render(); };
+/* the dots of a set with the most room around them, seen from the measured projector position */
+function clearest(set, keep = 60) {
+  const m = model(), g = new Map(), uv = S.pts.map((p) => A.pointToPixel(m, p)), cell = (q) => [q[0] >> 3, q[1] >> 3];
+  uv.forEach((q, i) => { if (!q) return; const k = cell(q).join(); if (!g.has(k)) g.set(k, []); g.get(k).push(i); });
+  const room = [...set].filter((i) => uv[i]).map((i) => { const [x, y] = cell(uv[i]); let d = 99; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of g.get([x + a, y + b].join()) || []) if (j !== i) d = Math.min(d, Math.hypot(uv[j][0] - uv[i][0], uv[j][1] - uv[i][1])); return [d, i]; });
+  return new Set(room.sort((a, b) => b[0] - a[0]).slice(0, keep).map((q) => q[1]));
+}
+const showSet = (n) => { S.wanted = typeof S.sets[n] === 'function' ? S.sets[n]() : S.sets[n]; S.pat = n; S.show = 'points'; say(''); render(); };
 function pats() { $('pats').innerHTML = ''; for (const n in S.sets) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => showSet(n); $('pats').append(b); } }
 
 pick('fimg', async (f) => {
@@ -358,7 +367,7 @@ function render() {
   for (const i of Object.keys(S.reads)) { const b = document.createElement('button'), q = S.order[i], o = bad.some(([k]) => k === i); b.textContent = `${q.side} ${q.back ? 'back' : 'front'}${o ? `, ${S.err[i].toFixed(0)} px out` : ''}`; if (o) b.className = 'off'; b.title = 'Measure this row again'; b.onclick = () => { S.at = +i; start(); }; $('chips').append(b); }
   $('fit').innerHTML = n < 4 ? '' : left && bad.length === left ? `${left === 1 ? 'One reading does' : left + ' readings do'} not agree with the rest, so ${left === 1 ? 'it is' : 'they are'} left out. The other ${n - left} agree to ${S.fit.rms.toFixed(1)} px${fitOk ? ', which is enough to carry on' : ''}.` : bad.length ? `<span class="warn">${bad.length === 1 ? 'One reading does not agree with the rest. Click it above and measure it again.' : bad.length + ' readings do not agree with the rest. Click each red one above and measure it again.'}</span>` : n >= NEED && !fitOk ? `<span class="warn">Readings disagree by ${S.fit.rms.toFixed(1)} px, too much to trust. Several rows were probably mistaken for others.</span>` : `Readings agree to ${S.fit.rms.toFixed(1)} px.`;
   if (fitOk) { const q = A.solvedRig(S.rig, S.fit.params), h = S.conf.rig.glass.half_mm; $('fit').innerHTML += `<br><span class="soft">Lens found ${(q.position_mm[2] - h[2]).toFixed(0)} mm in front of the face and ${Math.abs(q.position_mm[1]).toFixed(0)} mm ${q.position_mm[1] >= 0 ? 'above' : 'below'} its middle, ${q.hfov_deg.toFixed(1)}° wide.</span>`; }
-  $('ready').textContent = fitOk ? 'Start with the front layer. Seen from the side, every dot should sit on one flat sheet just behind the front face.' : n >= NEED ? 'The readings disagree too much to trust this yet.' : `You can look now, but it needs at least ${NEED} readings to line up.`;
+  $('ready').textContent = fitOk ? 'Start with Front frame: seen from the side, broken lines around the edge of the cloud, all just behind the front face. Then Clear dots: about 60 separate dots, all at that same depth. Front layer has many more dots and only looks clean if the projector is sharp and close to the planned spot.' : n >= NEED ? 'The readings disagree too much to trust this yet.' : `You can look now, but it needs at least ${NEED} readings to line up.`;
   document.querySelectorAll('[data-show]').forEach((b) => b.setAttribute('aria-pressed', S.show === b.dataset.show));
   [...$('pats').children].forEach((b) => b.setAttribute('aria-pressed', S.show === 'points' && S.pat === b.textContent));
   $('png').disabled = S.show === 'black';

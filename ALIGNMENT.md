@@ -85,7 +85,9 @@ Open `alignment_tool/block.html` in Chrome or Edge and load the two files. The a
 2. Measure at least 16 rows, ideally 24. Readings that disagree with the rest are flagged and left out (up to a fifth of them). A miss of about 10 px usually means the edge of the main cloud was mistaken for the row.
    While you look for rows, the 3D view is also shown in the middle of the projector window, clear of the border, so everything can be done from there. It lights cloud dots in the middle of the block: press `V` to hide it. It hides itself when a finished picture is shown.
    From 8 readings on, the fit also measures the lens (field of view and shifted optical axis), and from 20 the glass. This is not optional: the first real data set, 38 rows, fitted to 3.7 px with position and angle alone and to 0.9 px with the lens included. It gave a field of view of 34 to 35 degrees instead of 38 and an optical axis about 200 px below the middle of the picture.
-3. Show **Front layer** and look from the side. Every dot should be on one flat sheet.
+3. Show **Front frame** and look from the side: broken lines around the edge of the cloud, all just behind the front face. Then **Clear dots**: 60 well separated dots at that same depth. If both are right the alignment is right. **Front layer** has many more dots and is a test of sharpness as well.
+
+   Distance matters for crowding. Every dot has its own 5 px cell only when seen from the lens position the cloud was designed for. In the example block the typical gap to the next dot falls to 3.9 px at 17 mm from that position and 3.3 px at 24 mm; with 2 px of blur, lighting one layer at 24 mm also lights about a thousand dots at other depths, however good the alignment. Within about 10 mm it stays near 5 px. Only the lens position counts for this, not its tilt or field of view.
 4. **Convert an old image** turns an old `ProjectorImage.png` into one that lights the points it was meant to light.
 
 **Practise on a virtual block** hides a random projector position so you can learn the routine first.
