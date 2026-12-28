@@ -63,7 +63,7 @@ canvas.mini{width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;displ
 
 <section id="smeas"><h2>Find the rows</h2>
 <div class="now" id="now"></div>
-<p class="soft" style="margin-top:10px">Look from the side. Move the light until a straight row of about 10 dots glows in the layer named above. Scattered dots at mixed depths are the main cloud, so go back outwards.</p>
+<p class="soft" style="margin-top:10px">Look from the side. Move the light until a straight row of about 10 dots glows in the layer named above. Scattered dots at mixed depths are the main cloud. It starts only about 10 px further in and is easy to mistake for a row, so go back outwards and check there is no straighter row.</p>
 <p>The arrow keys move the light the way they point, with <kbd>Shift</kbd> for bigger steps. Only moving across the row changes the reading. Slide along it if just part of the row glows. <kbd>W</kbd> widens the light. <kbd>Enter</kbd> records, <kbd>S</kbd> skips, <kbd>Backspace</kbd> goes back.</p>
 <div class="r"><button id="out">Outwards</button><button id="in">Inwards</button><button id="wide">Width: 3 px</button><button id="rec" class="main">Record</button><button id="skip">Skip</button></div>
 <div id="chips"></div>
@@ -127,9 +127,19 @@ const count = () => Object.keys(S.reads).length;
 const nextOpen = (i) => { for (let k = 0; k < S.order.length; k++) { const j = (i + k) % S.order.length; if (!(j in S.reads)) return j; } return 0; };
 function solve() {
   const k = Object.keys(S.reads);
+  S.out = new Set(); S.err = {};
   if (!k.length) { S.fit = null; return; }
-  S.fit = A.solve(S.rig, k.map((i) => S.reads[i]), { free: POSE, sigmaPx: 0.8 });
-  S.err = Object.fromEntries(k.map((i, n) => [i, Math.hypot(...S.fit.residuals[n])]));
+  const miss = (i) => { const o = S.reads[i], q = A.pointToPixel(S.fit.model, o.point); return q ? Math.abs((q[0] - o.uv[0]) * o.dir[0] + (q[1] - o.uv[1]) * o.dir[1]) : 1e3; };
+  // a mistaken row (usually the edge of the main cloud) is many px out: leave out the worst one at a
+  // time, but only while enough others remain and never more than a fifth of the readings
+  for (;;) {
+    const use = k.filter((i) => !S.out.has(i));
+    S.fit = A.solve(S.rig, use.map((i) => S.reads[i]), { free: POSE, sigmaPx: 0.8 });
+    S.err = Object.fromEntries(k.map((i) => [i, miss(i)]));
+    const e = use.map((i) => S.err[i]).sort((a, b) => a - b), w = use.reduce((a, b) => (S.err[a] > S.err[b] ? a : b));
+    if (use.length <= NEED || S.out.size + 1 > k.length / 5 || S.err[w] < Math.max(3, 4.5 * e[e.length >> 1])) break;
+    S.out.add(w);
+  }
 }
 function start() {
   S.show = 'line'; S.pred = B.predictRow(model(), S.order[S.at]);
@@ -291,12 +301,12 @@ function render() {
     const d = S.pred.dir, side = Math.abs(d[0]) > Math.abs(d[1]), o = S.off, inward = side ? (d[0] > 0 ? '←' : '→') : (d[1] > 0 ? '↓' : '↑');
     $('pos').innerHTML = `Light is <b>${Math.abs(o)} px ${o < 0 ? 'inside' : o > 0 ? 'outside' : 'from'}</b> the expected place. <kbd>${inward}</kbd> moves it inwards. ${side ? '<kbd>↑</kbd> <kbd>↓</kbd>' : '<kbd>←</kbd> <kbd>→</kbd>'} slide it along the row.`;
   }
-  const n = count(), r = S.order[S.at], fitOk = n >= NEED && S.fit.rms < 1.6, bad = Object.entries(S.err || {}).filter(([i, e]) => i in S.reads && n >= 8 && e > Math.max(2.5, 2.5 * S.fit.rms));
-  $('now').innerHTML = `<b>${label(r)}, ${place(r)}</b><span class="soft">${S.show === 'line' ? `Row ${S.at + 1} of ${S.order.length}. ` : 'Paused. Press Enter to go back to this row. '}${n} recorded, ${n < NEED ? NEED - n + ' more needed' : n < GOOD ? 'enough to try, ' + (GOOD - n) + ' more is better' : 'plenty'}.</span>`;
+  const n = count(), r = S.order[S.at], fitOk = n >= NEED && S.fit.rms < 1.6, left = S.out ? S.out.size : 0, bad = Object.entries(S.err || {}).filter(([i, e]) => S.out.has(i) || (n >= 8 && e > Math.max(2.5, 2.5 * S.fit.rms)));
+  $('now').innerHTML = `<b>${label(r)}, ${place(r)}</b><span class="soft">${n === S.order.length ? 'Every row is recorded. Go on to Show it below. ' : S.show === 'line' ? `Row ${S.at + 1} of ${S.order.length}. ` : 'Paused. Press Enter to go back to this row. '}${n} recorded, ${n < NEED ? NEED - n + ' more needed' : n < GOOD ? 'enough to try, ' + (GOOD - n) + ' more is better' : 'plenty'}.</span>${S.at in S.reads && S.show === 'line' && n < S.order.length ? '<br><span class="soft">Measuring this row again.</span>' : ''}`;
   $('wide').textContent = `Width: ${S.wide} px`;
   $('chips').innerHTML = '';
   for (const i of Object.keys(S.reads)) { const b = document.createElement('button'), q = S.order[i], o = bad.some(([k]) => k === i); b.textContent = `${q.side} ${q.back ? 'back' : 'front'}${o ? `, ${S.err[i].toFixed(0)} px out` : ''}`; if (o) b.className = 'off'; b.title = 'Measure this row again'; b.onclick = () => { S.at = +i; start(); }; $('chips').append(b); }
-  $('fit').innerHTML = n < 4 ? '' : bad.length ? `<span class="warn">${bad.length === 1 ? 'One reading does' : bad.length + ' readings do'} not agree with the rest. Click it above and measure it again.</span>` : `Readings agree to ${S.fit.rms.toFixed(1)} px.`;
+  $('fit').innerHTML = n < 4 ? '' : left && bad.length === left ? `${left === 1 ? 'One reading does' : left + ' readings do'} not agree with the rest, so ${left === 1 ? 'it is' : 'they are'} left out. The other ${n - left} agree to ${S.fit.rms.toFixed(1)} px${fitOk ? ', which is enough to carry on' : ''}.` : bad.length ? `<span class="warn">${bad.length === 1 ? 'One reading does not agree with the rest. Click it above and measure it again.' : bad.length + ' readings do not agree with the rest. Click each red one above and measure it again.'}</span>` : n >= NEED && !fitOk ? `<span class="warn">Readings disagree by ${S.fit.rms.toFixed(1)} px, too much to trust. Several rows were probably mistaken for others.</span>` : `Readings agree to ${S.fit.rms.toFixed(1)} px.`;
   $('ready').textContent = fitOk ? 'Start with the front layer. Seen from the side, every dot should sit on one flat sheet just behind the front face.' : n >= NEED ? 'The readings disagree too much to trust this yet.' : `You can look now, but it needs at least ${NEED} readings to line up.`;
   document.querySelectorAll('[data-show]').forEach((b) => b.setAttribute('aria-pressed', S.show === b.dataset.show));
   [...$('pats').children].forEach((b) => b.setAttribute('aria-pressed', S.show === 'points' && S.pat === b.textContent));
