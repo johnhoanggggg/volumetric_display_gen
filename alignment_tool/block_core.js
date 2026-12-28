@@ -1,0 +1,191 @@
+// ===================================================================
+// ALIGN TO AN ALREADY ETCHED BLOCK (no dedicated fiducials)
+// ===================================================================
+// Works from the files volemetric_display_gen.py wrote when the block
+// was made: the DXF and its *_config.txt.  The alignment border in that
+// cloud is made of straight rows of points that alternate between a
+// front and a back layer.  Finding the projector line that lights a
+// whole row gives one 1-D reading; a dozen readings around the frame
+// fix the projector pose (alignment_core.js does the solving).
+//
+// Block axes used here: x and y along the face the light enters, z out
+// of that face towards the projector, origin at the block centre, mm.
+// ===================================================================
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./alignment_core.js'));
+  else root.BlockCore = factory(root.AlignmentCore);
+})(typeof self !== 'undefined' ? self : this, function (A) {
+  'use strict';
+  const V = A._vec, W = 1280, H = 720;
+  const col = (m, i) => [m[0][i], m[1][i], m[2][i]];
+
+  function parseDxf(text) {
+    const L = text.split(/\r?\n/), pts = [];
+    let p = null;
+    for (let i = 0; i + 1 < L.length; i += 2) {
+      const c = L[i].trim(), v = L[i + 1].trim();
+      if (c === '0') { if (p) pts.push(p); p = v === 'POINT' ? [0, 0, 0] : null; }
+      else if (p && (c === '10' || c === '20' || c === '30')) p[+c / 10 - 1] = +v;
+    }
+    if (p) pts.push(p);
+    return pts;
+  }
+
+  // Config -> { rig, toBlock(worldPoint) }.  Throws with a readable reason.
+  function parseConfig(cfg) {
+    const pr = cfg && cfg.projector, gl = cfg && cfg.glass;
+    if (!pr || !pr.camera_matrix_world || !gl || !gl.local_bbox_min) {
+      throw Error('this is not a config written by volemetric_display_gen.py');
+    }
+    const c = pr.camera_matrix_world, g = gl.matrix_world, lo = gl.local_bbox_min, hi = gl.local_bbox_max;
+    const size = [0, 1, 2].map((i) => (hi[i] - lo[i]) * V.norm(col(g, i))), big = Math.max(...size);
+    const unit = big < 1 ? 1000 : big < 30 ? 10 : 1;           // scene in m, cm or mm
+    const ax = [0, 1, 2].map((i) => V.normalize(col(g, i)));
+    const mid = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2);
+    const cen = V.add(V.matVec(g.slice(0, 3).map((r) => r.slice(0, 3)), mid), col(g, 3));
+    const half = size.map((v) => v * unit / 2);
+    const C = V.mul(V.matVec(ax, V.sub(col(c, 3), cen)), unit);
+    const cam = [0, 1, 2].map((i) => V.matVec(ax, V.normalize(col(c, i))));
+    // The face hit by the projector axis becomes +z; the projector's up becomes +y.
+    const d = V.mul(cam[2], -1), hit = A.intersectAabb(C, d, half.map((h) => -h), half);
+    if (!hit) throw Error('the projector in this config does not point at the block');
+    const E = V.add(C, V.mul(d, hit[0]));
+    let fa = 0;
+    for (let i = 1; i < 3; i++) if (Math.abs(E[i]) / half[i] > Math.abs(E[fa]) / half[fa]) fa = i;
+    let ua = -1;
+    for (let i = 0; i < 3; i++) if (i !== fa && (ua < 0 || Math.abs(cam[1][i]) > Math.abs(cam[1][ua]))) ua = i;
+    const e = (i, s) => [0, 1, 2].map((k) => (k === i ? s : 0));
+    const Z = e(fa, Math.sign(E[fa])), Y = e(ua, Math.sign(cam[1][ua]) || 1);
+    const X = [Y[1] * Z[2] - Y[2] * Z[1], Y[2] * Z[0] - Y[0] * Z[2], Y[0] * Z[1] - Y[1] * Z[0]];
+    const M = [X, Y, Z], cols = cam.map((v) => V.matVec(M, v));
+    const camHfov = pr.camera_hfov_deg, hfov = pr.projector_hfov_deg, D = Math.PI / 360;
+    return {
+      rig: {
+        res: [W, H], hfov_deg: hfov, cx: W / 2, cy: H / 2, ior: (cfg.optics && cfg.optics.ior_inside) || 1.5,
+        projector: { position: V.matVec(M, C), rotation: [0, 1, 2].map((i) => cols.map((v) => v[i])) },
+        glass: { half_mm: M.map((a) => Math.abs(V.dot(a, half))), safe_margin: gl.inner_cube_scale || 0.9, front_axis: 2, front_sign: 1 },
+      },
+      // The generator that etched these blocks sent ray (i, j) through this pixel.
+      rayPixel: (i, j) => {
+        const h = 2.5 * Math.tan(camHfov * D) / Math.tan(hfov * D);
+        return [i / 255 * W + h, j / 143 * H + h];
+      },
+      toBlock: (p) => V.matVec(M, V.mul(V.matVec(ax, V.sub(p, cen)), unit)),
+    };
+  }
+
+  // Straight border rows, found from geometry alone: points exactly on the
+  // two border depths that share the outermost design column or row.
+  function findRows(rig, pts) {
+    const m = A.makeModel(rig, {}), h = rig.glass.half_mm, s = rig.glass.safe_margin, tol = 0.004;
+    const depth = new Map();
+    for (const p of pts) { const k = Math.round(Math.abs(p[2]) * 500); depth.set(k, (depth.get(k) || 0) + 1); }
+    const zb = [...depth].filter(([k]) => k / 500 > h[2] * 0.2).sort((a, b) => b[1] - a[1])[0][0] / 500;
+    const cand = [];
+    for (const p of pts) {
+      if (Math.abs(Math.abs(p[2]) - zb) > tol) continue;
+      if (Math.abs(Math.abs(p[0]) - h[0] * s) < tol || Math.abs(Math.abs(p[1]) - h[1] * s) < tol) continue; // block-edge points
+      const uv = A.pointToPixel(m, p);
+      if (uv) cand.push({ p, uv, back: p[2] < 0 });
+    }
+    const rows = [];
+    for (const [side, k] of [['left', 0], ['right', 0], ['bottom', 1], ['top', 1]]) {
+      const n = new Map();
+      for (const c of cand) { const q = Math.round(c.uv[k] * 4); n.set(q, (n.get(q) || 0) + 1); }
+      const lines = [...n].filter(([, c]) => c >= 40).map(([q]) => q / 4).sort((a, b) => a - b);
+      if (!lines.length) continue;
+      const at = side === 'left' || side === 'bottom' ? lines[0] : lines[lines.length - 1];
+      const on = cand.filter((c) => Math.abs(c.uv[k] - at) < 0.4).sort((a, b) => a.uv[1 - k] - b.uv[1 - k]);
+      let run = [];
+      const flush = () => { if (run.length >= 12) rows.push({ side, back: run[0].back, points: run.map((c) => c.p), at: run[run.length >> 1].uv[1 - k] }); run = []; };
+      for (const c of on) {
+        const l = run[run.length - 1];
+        if (l && Math.abs(c.uv[1 - k] - l.uv[1 - k]) < 0.4) continue;
+        if (l && (c.back !== l.back || c.uv[1 - k] - l.uv[1 - k] > 9)) flush();
+        run.push(c);
+      }
+      flush();
+    }
+    return rows;
+  }
+
+  // Readings to take, in an order that pins the pose down early:
+  // the middle of each side first, then towards the corners, both layers.
+  function chooseTargets(rows) {
+    const out = [], sides = ['left', 'right', 'top', 'bottom'];
+    const pick = (side, back, f) => {
+      const L = side === 'left' || side === 'right' ? H : W;
+      const c = rows.filter((r) => r.side === side && r.back === back && r.points.length >= 15 && !out.includes(r))
+        .sort((a, b) => Math.abs(a.at / L - f) - Math.abs(b.at / L - f))[0];
+      if (c) out.push(c);
+    };
+    sides.forEach((s) => pick(s, false, 0.5));
+    sides.forEach((s) => pick(s, true, 0.25));
+    sides.forEach((s) => pick(s, true, 0.75));
+    sides.forEach((s) => pick(s, false, 0.15));
+    return out;
+  }
+
+  // Where a row should show up for this model: centre, unit normal
+  // (pointing away from the cloud) and the predicted pixel of each point.
+  function predictRow(m, row) {
+    const n0 = row.points.length, mid = row.points.slice(n0 >> 2, n0 - (n0 >> 2));
+    const uv = mid.map((p) => A.pointToPixel(m, p));
+    if (uv.some((q) => !q)) return null;
+    const a = uv[0], b = uv[uv.length - 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let dir = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+    const want = { left: [-1, 0], right: [1, 0], bottom: [0, -1], top: [0, 1] }[row.side];
+    if (dir[0] * want[0] + dir[1] * want[1] < 0) dir = [-dir[0], -dir[1]];
+    return { a, b, dir, point: mid[mid.length >> 1], uv: uv[uv.length >> 1] };
+  }
+  const reading = (pred, offset) => ({
+    point: pred.point, dir: pred.dir,
+    uv: [pred.uv[0] + pred.dir[0] * offset, pred.uv[1] + pred.dir[1] * offset],
+  });
+
+  // Light a chosen set of etched points through a pose.  Spots shrink where
+  // they would also light a point that is not wanted.  mask rows run bottom-up.
+  function drawPoints(m, pts, wanted, radius, mask) {
+    mask.fill(0);
+    const owner = new Uint8Array(W * H), uv = pts.map((p) => A.pointToPixel(m, p));
+    uv.forEach((q, i) => {
+      if (wanted.has(i) || !q) return;
+      const x = Math.floor(q[0]), y = Math.floor(q[1]);
+      for (let b = y - 1; b <= y + 1; b++) for (let a = x - 1; a <= x + 1; a++) if (a >= 0 && a < W && b >= 0 && b < H) owner[b * W + a] = 1;
+    });
+    let missed = 0;
+    for (const i of wanted) {
+      const q = uv[i];
+      const x = q ? Math.floor(q[0]) : -1, y = q ? Math.floor(q[1]) : -1;
+      if (x < 0 || x >= W || y < 0 || y >= H) { missed++; continue; }
+      for (let b = y - radius; b <= y + radius; b++) for (let a = x - radius; a <= x + radius; a++) {
+        if (a < 0 || a >= W || b < 0 || b >= H) continue;
+        if (!owner[b * W + a] || (Math.abs(a - x) < 1 && Math.abs(b - y) < 1)) mask[b * W + a] = 1;
+      }
+    }
+    return missed;
+  }
+
+  // Old ProjectorImage.png -> the etched points it was meant to light.  Its
+  // 5x5 cell in column i, row j from the TOP was written for ray (i, j).
+  function decodeOldImage(conf, pts, cells) {
+    const m = A.makeModel(conf.rig, {}), grid = new Map();
+    pts.forEach((p, i) => {
+      const q = A.pointToPixel(m, p);
+      if (!q) return;
+      const o = conf.rayPixel(0, 0), a = (q[0] - o[0]) / W * 255, b = (q[1] - o[1]) / H * 143, ia = Math.round(a), ib = Math.round(b);
+      if (Math.abs(a - ia) < 0.03 && Math.abs(b - ib) < 0.03) grid.set(ib * 256 + ia, i);
+    });
+    const out = new Set();
+    for (const [i, j] of cells) { const k = grid.get(j * 256 + i); if (k !== undefined) out.add(k); }
+    return out;
+  }
+
+  // Pose with the projector moved straight back along its own axis, so the
+  // whole border falls inside the picture.
+  function backedOff(rig, mm) {
+    return Object.assign({}, rig, { projector: { position: A.makeModel(rig, { tz: mm }).C, rotation: rig.projector.rotation } });
+  }
+
+  return { W, H, parseDxf, parseConfig, findRows, chooseTargets, predictRow, reading, drawPoints, decodeOldImage, backedOff };
+});

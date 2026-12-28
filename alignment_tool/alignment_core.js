@@ -257,6 +257,9 @@
   // SOLVER
   // -----------------------------------------------------------------
   // observations: [{ point: [mm], uv: [u, v] (continuous px) }]
+  //               An optional dir: [du, dv] (unit vector) makes it a 1-D
+  //               reading: only the error along dir counts.  Used when a
+  //               row of points is found by sweeping a line across it.
   // opts.free:    parameter keys to estimate (default: the 6 pose DOF)
   // opts.sigmaPx: expected reading noise (px), default 0.5
   // opts.priors:  false to disable the weak priors
@@ -279,6 +282,10 @@
       const r = [];
       for (const ob of observations) {
         const uv = pointToPixel(m, ob.point);
+        if (ob.dir) {
+          r.push(uv ? ((uv[0] - ob.uv[0]) * ob.dir[0] + (uv[1] - ob.uv[1]) * ob.dir[1]) / sigmaPx : 1e3);
+          continue;
+        }
         if (!uv) { r.push(1e3, 1e3); continue; }
         r.push((uv[0] - ob.uv[0]) / sigmaPx, (uv[1] - ob.uv[1]) / sigmaPx);
       }
@@ -337,11 +344,16 @@
     const m = makeModel(rig, params);
     const perObs = observations.map((ob) => {
       const uv = pointToPixel(m, ob.point);
-      return uv ? [uv[0] - ob.uv[0], uv[1] - ob.uv[1]] : [NaN, NaN];
+      if (!uv) return [NaN, NaN];
+      const d = [uv[0] - ob.uv[0], uv[1] - ob.uv[1]];
+      if (!ob.dir) return d;
+      const e = d[0] * ob.dir[0] + d[1] * ob.dir[1];
+      return [e * ob.dir[0], e * ob.dir[1]];
     });
+    const readings = observations.reduce((s, ob) => s + (ob.dir ? 1 : 2), 0);
     const sq = perObs.reduce((s, d) => s + d[0] * d[0] + d[1] * d[1], 0);
-    const rms = observations.length ? Math.sqrt(sq / (2 * observations.length)) : 0;
-    const dof = 2 * observations.length - free.length;
+    const rms = observations.length ? Math.sqrt(sq / readings) : 0;
+    const dof = readings - free.length;
     let sigma = {};
     if (JTJ && x.length) {
       const J = jacobian(x, r);

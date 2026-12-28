@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Align an etched block</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:dark;--deep:#0c2628;--stage:#06161a;--pale:#d8eae3;--lit:#fff0b5;--bad:#ff7355;--fid:#8fd6ff;--soft:#a9c9c4;--line:#2b4a4c}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--deep);color:#eef7f4;font:16px/1.5 system-ui,"Segoe UI",sans-serif}
+main{display:grid;grid-template-columns:minmax(0,1fr);min-height:100vh}
+@media(min-width:980px){main{grid-template-columns:minmax(0,1fr) 460px}.stage{height:100vh!important;position:sticky;top:0}}
+.stage{position:relative;height:46vh;background:var(--stage)}
+#view{width:100%;height:100%;display:block;cursor:grab;touch-action:pan-y}
+#cap{position:absolute;left:20px;top:16px;right:20px;color:var(--soft);pointer-events:none}#cap b{display:block;color:#eef7f4;font-size:22px;line-height:1.2;margin-bottom:4px}
+.panel{padding:22px 24px 40px;display:grid;gap:26px;align-content:start}
+h1{font-size:28px;line-height:1.1;margin:0}
+h2{font-size:19px;margin:0 0 8px}
+p{margin:0 0 10px;max-width:62ch}
+.soft{color:var(--soft)}.warn{color:var(--bad)}.good{color:var(--lit)}
+.r{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.file{font-family:inherit;font-size:15px;font-weight:500;line-height:1.2;min-height:44px;padding:8px 14px;border-radius:8px;border:1px solid #47696b;background:#12363a;color:#eef7f4;cursor:pointer;display:inline-flex;align-items:center}
+button:hover,.file:hover{background:#1a474b}
+button[aria-pressed=true],button.main{background:var(--pale);color:#0c2628;border-color:var(--pale)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--fid);outline-offset:2px}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=file]:focus-visible+label{outline:3px solid var(--fid);outline-offset:2px}
+kbd{font:600 13px/1 ui-monospace,Menlo,monospace;border:1px solid #47696b;border-radius:5px;padding:3px 6px;background:var(--stage)}
+.now{background:var(--stage);border-radius:10px;padding:16px}
+.now b{font-size:20px;display:block;margin-bottom:4px}
+#chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+#chips button{min-height:36px;padding:4px 10px;font-size:13px}
+#chips .off{border-color:var(--bad);color:var(--bad)}
+ul{margin:0 0 10px;padding-left:20px}
+canvas.mini{width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;display:block}
+label.i{display:flex;gap:8px;align-items:center;min-height:44px}
+select{font-family:inherit;font-size:16px;min-height:44px;background:#12363a;color:#eef7f4;border:1px solid #47696b;border-radius:8px;padding:6px 10px}
+</style>
+</head>
+<body>
+<main>
+<div class="stage"><canvas id="view" role="img" aria-label="3D view of the block showing which row of points to look for"></canvas><div id="cap"></div></div>
+<div class="panel">
+<h1>Align an etched block</h1>
+
+<section><h2>Block</h2>
+<p id="blk" role="status">Load the two files the generator wrote when the block was made.</p>
+<div class="r"><span><input type="file" id="fcfg" accept=".txt,.json"><label class="file" for="fcfg">Config file</label></span>
+<span><input type="file" id="fdxf" accept=".dxf"><label class="file" for="fdxf">DXF file</label></span>
+<button id="practice" aria-pressed="false">Practise on a virtual block</button></div></section>
+
+<div id="rest" hidden style="display:grid;gap:26px">
+<section id="sproj"><h2>Projector</h2>
+<div class="r"><button id="open">Open projector window</button><label class="i">Light <select id="colour"><option value="0,255,0">Green</option><option value="255,255,255">White</option><option value="255,0,0">Red</option></select></label></div>
+<p id="pstat" class="soft" role="status" style="margin-top:10px">Drag the window onto the projector, click it and press F to fill the screen.</p></section>
+
+<section id="splace"><h2>Rough placement</h2>
+<p id="where"></p>
+<div class="r"><button data-show="letter">Letter F</button><button data-show="full">Full light</button><button data-show="edges">Edge strips</button></div>
+<ul class="soft" style="margin-top:10px"><li><b>Letter F:</b> hold paper where the block goes. The F must read the right way round and upright.</li><li><b>Full light:</b> the cloud should glow.</li><li><b>Edge strips:</b> only the rim of the picture is lit. Nothing inside the glass should glow. If dots glow on one side, shift the projector towards that side, or move it back a little.</li></ul>
+<p>Then fix the projector and the block so neither can move.</p></section>
+
+<section id="smeas"><h2>Find the rows</h2>
+<div class="now" id="now"></div>
+<p class="soft" style="margin-top:10px">Look from the side. Move the light until a straight row of about 10 dots glows in the layer named above. Scattered dots at mixed depths are the main cloud, so go back outwards.</p>
+<p><kbd>← →</kbd> or <kbd>↑ ↓</kbd> move, with <kbd>Shift</kbd> for bigger steps. <kbd>W</kbd> widens the light. <kbd>Enter</kbd> records, <kbd>S</kbd> skips, <kbd>Backspace</kbd> goes back.</p>
+<div class="r"><button id="out">Outwards</button><button id="in">Inwards</button><button id="wide">Width: 3 px</button><button id="rec" class="main">Record</button><button id="skip">Skip</button></div>
+<div id="chips"></div>
+<p id="fit" role="status" style="margin-top:12px"></p></section>
+
+<section id="sshow"><h2>Show it</h2>
+<p id="ready" class="soft"></p>
+<div class="r" id="pats"></div>
+<div class="r" style="margin-top:8px"><span><input type="file" id="fimg" accept="image/png"><label class="file" for="fimg">Convert an old image</label></span><button id="png">Save this picture</button><button id="save">Save alignment</button><span><input type="file" id="fres" accept=".json"><label class="file" for="fres">Load alignment</label></span></div>
+<p id="msg" role="status" style="margin-top:10px"></p></section>
+
+<section><h2>Picture being sent</h2><canvas id="mini" class="mini" width="1280" height="720" role="img" aria-label="The picture being sent to the projector"></canvas></section>
+</div>
+</div>
+</main>
+<!--DATA-->
+<script src="alignment_core.js"></script>
+<script src="block_core.js"></script>
+<script>
+{
+const A = window.AlignmentCore, B = window.BlockCore, V = A._vec, $ = (i) => document.getElementById(i);
+const W = 1280, H = 720, BACK = 15, NEED = 16, GOOD = 24;
+const POSE = ['tx', 'ty', 'tz', 'rx', 'ry', 'rz'];
+const S = { cfg: null, dxf: null, conf: null, pts: null, rig: null, rows: [], order: [], reads: {}, at: 0, off: 0, wide: 3, show: 'black', fit: null, truth: null, sets: {}, wanted: null, name: 'block' };
+const mask = new Uint8Array(W * H);
+
+/* ---------- loading ---------- */
+function say(t, bad) { $('msg').textContent = t; $('msg').className = bad ? 'warn' : ''; }
+function load() {
+  if (!S.cfg || !S.dxf) return;
+  try {
+    S.conf = B.parseConfig(S.cfg);
+    S.pts = S.dxf.map(S.conf.toBlock);
+    S.rig = B.backedOff(S.conf.rig, BACK);
+    S.rows = B.findRows(S.conf.rig, S.pts);
+    const first = B.chooseTargets(S.rows);
+    if (first.length < 8) throw Error('the DXF has no alignment border that matches this config');
+    S.order = first.concat(S.rows.filter((r) => r.points.length >= 15 && !first.includes(r)));
+    S.name = 'block-' + S.pts.length;
+    const h = S.conf.rig.glass.half_mm, zb = Math.abs(S.rows[0].points[0][2]);
+    const layer = (s) => new Set(S.pts.flatMap((p, i) => (s * p[2] > zb - 0.6 && s * p[2] < zb - 0.004 ? [i] : [])));
+    S.sets = { 'Front layer': layer(1), 'Back layer': layer(-1), ...S.extra };
+    try { const o = JSON.parse(localStorage.getItem(S.name)); if (o && !S.truth) S.reads = o; } catch {}
+    const n = h.map((v) => +(2 * v).toFixed(1));
+    $('blk').textContent = `${n.join(' × ')} mm block, ${S.pts.length.toLocaleString('en')} points, ${S.rows.length} border rows found.`; $('blk').className = '';
+    const m = A.makeModel(S.rig, {}), z = V.matVec(m.R, [0, 0, 1]), tilt = Math.asin(z[1]) * 180 / Math.PI, turn = Math.atan2(z[0], z[2]) * 180 / Math.PI;
+    const side = (v, a, b) => `${Math.abs(v).toFixed(0)} mm ${v >= 0 ? a : b}`;
+    $('where').textContent = `Put the lens ${(m.C[2] - h[2]).toFixed(0)} mm in front of the ${n[0]} × ${n[1]} face and ${side(m.C[1], 'above', 'below')} its middle${Math.abs(m.C[0]) > 0.5 ? ', ' + side(m.C[0], 'to the right', 'to the left') : ''}, tilted ${Math.abs(tilt).toFixed(0)}° ${tilt >= 0 ? 'down' : 'up'}${Math.abs(turn) > 0.5 ? ` and turned ${Math.abs(turn).toFixed(0)}°` : ''}. That is ${BACK} mm further back than the design on purpose, so the whole border fits in the picture. The dotted cloud is narrower at the front, and narrower on the edge nearest the projector: use that to put the block the right way round.`;
+    $('rest').hidden = false;
+    solve(); S.at = nextOpen(0); start(); pats();
+  } catch (e) { $('blk').textContent = 'Could not use these files: ' + e.message + '.'; $('blk').className = 'warn'; S.conf = null; $('rest').hidden = true; }
+}
+const pick = (id, f) => { $(id).onchange = async (e) => { const x = e.target.files[0]; e.target.value = ''; if (x) try { await f(x); } catch (err) { const m = err instanceof SyntaxError ? 'that file is not the right kind' : err.message; if ($('rest').hidden) { $('blk').textContent = 'Could not read that: ' + m + '.'; $('blk').className = 'warn'; } else say('Could not read that: ' + m + '.', true); } }; };
+const fresh = () => { S.reads = {}; S.truth = null; S.extra = {}; $('practice').setAttribute('aria-pressed', false); };
+pick('fcfg', async (f) => { S.cfg = JSON.parse(await f.text()); fresh(); if (!S.dxf) $('blk').textContent = 'Config loaded. Now the DXF.'; load(); });
+pick('fdxf', async (f) => { S.dxf = B.parseDxf(await f.text()); if (!S.dxf.length) throw Error('there are no points in that DXF'); fresh(); if (!S.cfg) $('blk').textContent = 'DXF loaded. Now the config.'; load(); });
+
+/* ---------- measuring ---------- */
+const model = () => (S.fit ? S.fit.model : A.makeModel(S.rig, {}));
+const count = () => Object.keys(S.reads).length;
+const nextOpen = (i) => { for (let k = 0; k < S.order.length; k++) { const j = (i + k) % S.order.length; if (!(j in S.reads)) return j; } return 0; };
+function solve() {
+  const k = Object.keys(S.reads);
+  if (!k.length) { S.fit = null; return; }
+  S.fit = A.solve(S.rig, k.map((i) => S.reads[i]), { free: POSE, sigmaPx: 0.8 });
+  S.err = Object.fromEntries(k.map((i, n) => [i, Math.hypot(...S.fit.residuals[n])]));
+}
+function start() {
+  S.show = 'line'; S.pred = B.predictRow(model(), S.order[S.at]);
+  const n = count();
+  S.off = S.at in S.reads ? 0 : n < 4 ? 30 : n < 8 ? 8 : 0;
+  render();
+}
+function record() {
+  if (S.show !== 'line') { start(); return; }
+  S.reads[S.at] = B.reading(S.pred, S.off); keep(); solve();
+  if (count() === GOOD) say('');
+  S.at = nextOpen(S.at + 1); start();
+}
+const keep = () => { if (!S.truth) try { localStorage.setItem(S.name, JSON.stringify(S.reads)); } catch {} };
+function move(d) { if (S.show !== 'line') start(); S.off += d; render(); }
+function back() { const last = Object.keys(S.reads).map(Number).sort((a, b) => S.order.indexOf(S.order[a]) - S.order.indexOf(S.order[b])).pop(); if (last === undefined) return; delete S.reads[last]; keep(); solve(); S.at = last; start(); }
+const label = (r) => `${{ left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' }[r.side]} side, ${r.back ? 'back' : 'front'} layer`;
+function place(r) { const L = r.side === 'left' || r.side === 'right', f = r.at / (L ? H : W); return L ? (f < 0.35 ? 'lower part' : f > 0.65 ? 'upper part' : 'middle') : (f < 0.35 ? 'left part' : f > 0.65 ? 'right part' : 'middle'); }
+
+function key(e) {
+  if (!S.conf || /^(INPUT|SELECT)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  const s = e.shiftKey ? 10 : 1, a = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+  if (a) { const d = S.pred ? a[0] * S.pred.dir[0] + a[1] * S.pred.dir[1] : 0; if (Math.abs(d) > 0.5) move(Math.sign(d) * s); e.preventDefault(); }
+  else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { record(); e.preventDefault(); }
+  else if (e.key === 'Backspace') { back(); e.preventDefault(); }
+  else if (e.key === 's' || e.key === 'S') skip();
+  else if (e.key === 'w' || e.key === 'W') widen();
+}
+addEventListener('keydown', key);
+/* a mouse click must not leave focus on a button, or Enter would press it again instead of recording */
+addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); if (b && e.detail) b.blur(); });
+function skip() { S.at = nextOpen(S.at + 1); start(); }
+function widen() { S.wide = S.wide === 1 ? 3 : S.wide === 3 ? 9 : S.wide === 9 ? 21 : 1; if (S.show !== 'line') start(); render(); }
+$('out').onclick = (e) => move(e.shiftKey ? 10 : 1); $('in').onclick = (e) => move(e.shiftKey ? -10 : -1);
+$('rec').onclick = record; $('skip').onclick = skip; $('wide').onclick = widen;
+
+/* ---------- pictures ---------- */
+function draw() {
+  mask.fill(0); S.lost = 0;
+  if (S.show === 'full') mask.fill(1);
+  else if (S.show === 'edges') { for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (x < 8 || y < 8 || x >= W - 8 || y >= H - 8) mask[y * W + x] = 1; }
+  else if (S.show === 'letter') {
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d', { willReadFrequently: true });
+    g.fillStyle = '#fff'; g.fillRect(500, 160, 70, 400); g.fillRect(500, 160, 270, 70); g.fillRect(500, 330, 200, 70);
+    const d = g.getImageData(0, 0, W, H).data; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[((H - 1 - y) * W + x) * 4]) mask[y * W + x] = 1;
+  } else if (S.show === 'line' && S.pred) {
+    const { a, b, dir } = S.pred, r = S.wide / 2, L = Math.hypot(b[0] - a[0], b[1] - a[1]), t = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], o = [a[0] + dir[0] * S.off, a[1] + dir[1] * S.off];
+    const xs = [o[0], o[0] + t[0] * L], ys = [o[1], o[1] + t[1] * L], g = r + 2;
+    for (let y = Math.max(0, Math.floor(Math.min(...ys) - g)); y <= Math.min(H - 1, Math.max(...ys) + g); y++) for (let x = Math.max(0, Math.floor(Math.min(...xs) - g)); x <= Math.min(W - 1, Math.max(...xs) + g); x++) {
+      const p = x + 0.5 - o[0], q = y + 0.5 - o[1], n = p * dir[0] + q * dir[1], l = p * t[0] + q * t[1];
+      if (Math.abs(n) <= Math.max(r, 0.5) && l >= -2 && l <= L + 2) mask[y * W + x] = 1;
+    }
+  } else if (S.show === 'points' && S.wanted) S.lost = B.drawPoints(model(), S.pts, S.wanted, 2, mask);
+}
+let popup = null;
+const frame = document.createElement('canvas'); frame.width = W; frame.height = H;
+function paint() {
+  const g = frame.getContext('2d'), d = g.createImageData(W, H), c = $('colour').value.split(',').map(Number);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = ((H - 1 - y) * W + x) * 4, on = mask[y * W + x]; d.data[o] = on * c[0]; d.data[o + 1] = on * c[1]; d.data[o + 2] = on * c[2]; d.data[o + 3] = 255; }
+  g.putImageData(d, 0, 0);
+  $('mini').getContext('2d').drawImage(frame, 0, 0);
+  if (popup && !popup.closed) { const k = popup.document.getElementById('c'); if (k) k.getContext('2d').drawImage(frame, 0, 0); }
+}
+$('colour').onchange = paint;
+$('open').onclick = () => {
+  popup = window.open('', 'projector', 'width=1000,height=600');
+  if (!popup) { $('pstat').textContent = 'The browser blocked the window. Allow pop-ups for this page and try again.'; $('pstat').className = 'warn'; return; }
+  popup.document.open();
+  popup.document.write('<!DOCTYPE html><title>Projector</title><style>html,body{margin:0;background:#000;overflow:hidden;height:100%;cursor:none}canvas{position:absolute;left:0;top:0;image-rendering:pixelated}</style><canvas id="c" width="1280" height="720"></canvas>');
+  popup.document.close();
+  popup.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') { popup.document.documentElement.requestFullscreen().catch(() => {}); } else key(e); });
+  paint(); status();
+};
+function status() {
+  if (!popup || popup.closed) return;
+  const r = popup.devicePixelRatio, k = popup.document.getElementById('c'), w = Math.round(popup.innerWidth * r), h = Math.round(popup.innerHeight * r);
+  if (k) { k.style.width = W / r + 'px'; k.style.height = H / r + 'px'; }
+  const ok = w === W && h === H;
+  $('pstat').textContent = ok ? 'Projector ready: 1280 × 720, one to one.' : `The projector window is ${w} × ${h}. Drag it onto the projector, click it and press F. It must read 1280 × 720, so set the projector to that resolution in display settings if it does not.`;
+  $('pstat').className = ok ? 'good' : 'soft';
+}
+setInterval(status, 700);
+document.querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => { S.show = b.dataset.show; render(); }; });
+function pats() { $('pats').innerHTML = ''; for (const n in S.sets) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { S.wanted = S.sets[n]; S.pat = n; S.show = 'points'; say(''); render(); }; $('pats').append(b); } }
+
+pick('fimg', async (f) => {
+  const im = await createImageBitmap(f); if (im.width !== W || im.height !== H) throw Error('an old projector image is 1280 × 720');
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+  const d = g.getImageData(0, 0, W, H).data, n = new Map();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 1] > 127) { const k = Math.floor(y / 5) * 256 + Math.floor(x / 5); n.set(k, (n.get(k) || 0) + 1); }
+  const set = B.decodeOldImage(S.conf, S.pts, [...n.keys()].map((k) => [k % 256, Math.floor(k / 256)]));
+  if (!set.size) throw Error('none of its squares match a point in this block');
+  const nm = f.name.replace(/\.png$/i, ''); S.sets[nm] = set; pats(); S.wanted = set; S.pat = nm; S.show = 'points'; render();
+  say(`Matched ${set.size} of ${n.size} squares to etched points. Images saved with the full 5 × 5 squares convert best.`);
+});
+const down = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+$('png').onclick = () => frame.toBlob((b) => down(b, (S.pat || S.show).replace(/\W+/g, '_') + '_aligned.png'));
+$('save').onclick = () => down(new Blob([JSON.stringify({ tool: 'block.html', readings: S.reads, points: S.pts.length, back_off_mm: BACK, params: S.fit && S.fit.params, rms_px: S.fit && S.fit.rms, solved: S.fit && A.solvedRig(S.rig, S.fit.params) }, null, 1)], { type: 'application/json' }), 'block_alignment.json');
+pick('fres', async (f) => { const o = JSON.parse(await f.text()); if (!o.readings || o.points !== S.pts.length) throw Error('it is not an alignment for this block'); S.reads = o.readings; keep(); solve(); S.at = nextOpen(0); start(); say('Alignment loaded.'); });
+
+/* ---------- practice: a hidden projector pose, seen through the 3D view ---------- */
+$('practice').onclick = () => {
+  if (S.truth) { S.truth = null; S.reads = {}; $('practice').setAttribute('aria-pressed', false); load(); return; }
+  if (!S.conf) { $('blk').textContent = 'Load the config and DXF first, then practise on that block.'; return; }
+  const u = (a) => (Math.random() * 2 - 1) * a; let t, m;
+  do { t = { tx: u(3), ty: u(2), tz: u(4), rx: u(1), ry: u(1), rz: u(1), dior: 0.017, dhfov: u(0.2) }; m = A.makeModel(S.rig, t); } while (S.order.some((r) => { const q = A.pointToPixel(m, r.points[r.points.length >> 1]); return q[0] < 12 || q[0] > W - 12 || q[1] < 12 || q[1] > H - 12; }));
+  S.truth = t; S.reads = {}; S.uvT = S.pts.map((p) => A.pointToPixel(m, p)); $('practice').setAttribute('aria-pressed', true);
+  solve(); S.at = 0; say(''); start();
+};
+const litNow = () => { const o = []; S.uvT.forEach((q, i) => { if (!q) return; const x = Math.floor(q[0]), y = Math.floor(q[1]); if (x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x]) o.push(i); }); return o; };
+
+/* ---------- 3D view ---------- */
+const cv = $('view'); let yaw = -0.95, pit = 0.3, drag = null;
+cv.onpointerdown = (e) => { drag = [e.clientX, e.clientY]; cv.setPointerCapture(e.pointerId); };
+cv.onpointermove = (e) => { if (!drag) return; yaw += (e.clientX - drag[0]) * 0.008; pit = Math.max(-1.2, Math.min(1.3, pit + (e.clientY - drag[1]) * 0.006)); drag = [e.clientX, e.clientY]; view(); };
+cv.onpointerup = cv.onpointercancel = () => { drag = null; };
+function view() {
+  const d = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth, h = cv.clientHeight; if (!w) return;
+  cv.width = w * d; cv.height = h * d; const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+  if (!S.conf) return;
+  const [hx, hy, hz] = S.conf.rig.glass.half_mm, R = Math.hypot(hx, hy, hz), D = R * 5, s = Math.min(w, h * 1.25) / (R * 2.15), cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit);
+  const pr = (P) => { const a = cy * P[0] + sy * P[2], b = -sy * P[0] + cy * P[2], c = cp * P[1] - sp * b, e = sp * P[1] + cp * b, k = s * D / (D - e); return [w / 2 + a * k, h * 0.54 - c * k]; };
+  const lit = S.truth ? litNow() : null;
+  g.fillStyle = 'rgba(134,190,183,.28)'; for (let i = 0; i < S.pts.length; i += 2) { const q = pr(S.pts[i]); g.fillRect(q[0], q[1], 1, 1); }
+  const E = [hz, -hz].flatMap((z) => [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]].map(([x, y]) => pr([x, y, z])));
+  g.strokeStyle = 'rgba(200,235,228,.6)'; g.lineWidth = 1.2; g.beginPath(); for (const [a, b] of [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) { g.moveTo(...E[a]); g.lineTo(...E[b]); } g.stroke();
+  g.font = '500 14px system-ui,sans-serif'; g.textAlign = 'center'; g.fillStyle = '#a9c9c4'; const f = pr([0, -hy, hz]); g.fillText('front, facing the projector', f[0], f[1] + 20);
+  if (S.show === 'line') { const r = S.order[S.at]; g.strokeStyle = '#8fd6ff'; g.lineWidth = 2; const a = pr(r.points[0]), b = pr(r.points[r.points.length - 1]), n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ox = -(b[1] - a[1]) / n * 7, oy = (b[0] - a[0]) / n * 7; g.beginPath(); g.moveTo(a[0] + ox, a[1] + oy); g.lineTo(b[0] + ox, b[1] + oy); g.lineTo(b[0] - ox, b[1] - oy); g.lineTo(a[0] - ox, a[1] - oy); g.closePath(); g.stroke(); }
+  else if (S.show === 'points' && !lit) { g.fillStyle = '#8fd6ff'; for (const i of S.wanted) { const q = pr(S.pts[i]); g.fillRect(q[0] - 1, q[1] - 1, 2.5, 2.5); } }
+  if (lit) { const z = lit.length > 5000 ? 1.4 : 3; for (const i of lit) { g.fillStyle = S.show === 'points' && !S.wanted.has(i) ? '#ff7355' : '#fff0b5'; const q = pr(S.pts[i]); g.fillRect(q[0] - z / 2, q[1] - z / 2, z, z); } }
+  const L = S.show === 'line' ? 'The blue box marks the row to look for.' : S.show === 'points' ? (lit ? '' : 'These points should glow.') : '';
+  let t = S.truth ? 'Practice block. Cream dots are glowing. ' + L : L;
+  if (lit && S.show === 'points') { const ok = lit.filter((i) => S.wanted.has(i)).length; t = `Practice block: ${ok} of ${S.wanted.size} wanted points glow, ${lit.length - ok} others.`; S.score = [ok, S.wanted.size, lit.length - ok]; }
+  $('cap').innerHTML = (S.show === 'line' ? `<b>${label(S.order[S.at])}, ${place(S.order[S.at])}</b>` : '') + t;
+}
+addEventListener('resize', view);
+
+/* ---------- text ---------- */
+function render() {
+  draw(); paint(); view();
+  const n = count(), r = S.order[S.at], fitOk = n >= NEED && S.fit.rms < 1.6, bad = Object.entries(S.err || {}).filter(([i, e]) => i in S.reads && n >= 8 && e > Math.max(2.5, 2.5 * S.fit.rms));
+  $('now').innerHTML = `<b>${label(r)}, ${place(r)}</b><span class="soft">${S.show === 'line' ? `Row ${S.at + 1} of ${S.order.length}. ` : 'Paused. Press Enter to go back to this row. '}${n} recorded, ${n < NEED ? NEED - n + ' more needed' : n < GOOD ? 'enough to try, ' + (GOOD - n) + ' more is better' : 'plenty'}.</span>`;
+  $('wide').textContent = `Width: ${S.wide} px`;
+  $('chips').innerHTML = '';
+  for (const i of Object.keys(S.reads)) { const b = document.createElement('button'), q = S.order[i], o = bad.some(([k]) => k === i); b.textContent = `${q.side} ${q.back ? 'back' : 'front'}${o ? `, ${S.err[i].toFixed(0)} px out` : ''}`; if (o) b.className = 'off'; b.title = 'Measure this row again'; b.onclick = () => { S.at = +i; start(); }; $('chips').append(b); }
+  $('fit').innerHTML = n < 4 ? '' : bad.length ? `<span class="warn">${bad.length === 1 ? 'One reading does' : bad.length + ' readings do'} not agree with the rest. Click it above and measure it again.</span>` : `Readings agree to ${S.fit.rms.toFixed(1)} px.`;
+  $('ready').textContent = fitOk ? 'Start with the front layer. Seen from the side, every dot should sit on one flat sheet just behind the front face.' : n >= NEED ? 'The readings disagree too much to trust this yet.' : `You can look now, but it needs at least ${NEED} readings to line up.`;
+  document.querySelectorAll('[data-show]').forEach((b) => b.setAttribute('aria-pressed', S.show === b.dataset.show));
+  [...$('pats').children].forEach((b) => b.setAttribute('aria-pressed', S.show === 'points' && S.pat === b.textContent));
+  $('png').disabled = S.show === 'black';
+}
+
+/* ---------- a block built into the page (standalone copies) ---------- */
+if (window.BLOCK) {
+  const b = atob(BLOCK.points), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+  const q = new Int16Array(u.buffer); S.dxf = []; for (let i = 0; i < q.length; i += 3) S.dxf.push([q[i] * 2e-6, q[i + 1] * 2e-6, q[i + 2] * 2e-6]);
+  S.cfg = BLOCK.config; S.extra = Object.fromEntries(Object.entries(BLOCK.patterns).map(([k, v]) => [k, new Set(v)])); load();
+}
+window.__block = { S, mask, record, start, solve, render, A, B };
+view();
+}
+</script>
+</body>
+</html>

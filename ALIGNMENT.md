@@ -47,7 +47,7 @@ Projector-pixel error over the safe zone (`alignment_tool/alignment_core.js`):
 These were fixed in `volemetric_display_gen.py`, `projector_3d_image.py`, `projector_fov_calibration.py` and `volumetric_display_fullsize.py`.
 
 * **Projector images were vertically mirrored.** Blender stores image rows from the bottom, and the ray grid also counts rows from the bottom. The image writers flipped the rows anyway, as did the input-image reader, which flipped them back consistently. Projected, each pixel therefore lit the ray mirrored about the horizontal centre. That gives the right 2D silhouette for a centred, symmetric shape, but at the wrong depths, so it looks like "almost aligned" no matter where the projector goes. *If you turned on a projector flip or ceiling mode to compensate, turn it off.*
-* **Rays drifted up to half a block from their pixels.** `proj_to_cam()` spread pixels over `RES − 1` instead of centring them at `k + 0.5`, so many rays fell into a neighbouring 5×5 image block. Fixing only the mirror bug still lit just 25 % of the right points; fixing both lights 100 %. `INFLATE` mode now also lights the ray's centre pixel instead of the block corner.
+* **Rays drifted away from their pixels.** `proj_to_cam()` spread pixels over `RES − 1` instead of centring them at `k + 0.5`, and the tracer added half a pixel of the wider Blender camera, so many rays fell into a neighbouring 5×5 image block (up to 5.6 px from the block centre with a 46° camera). Fixing only the mirror bug still lit just 25 % of the right points; fixing both lights 100 %. `INFLATE` mode now also lights the ray's centre pixel instead of the block corner.
 * **The DXF bounding box was off-centre.** In the test scene its centre was 1.2–1.9 mm off the block centre in depth. A shop that centres the bounding box etches the whole cloud that far off. `SYMMETRIC_BBOX` (on by default) adds 6 points to make the bounding box symmetric. The script also prints the offset and **warns about points within 2 mm of a glass face**. The alignment border is traced in the full block, so some border points sit on the surface. A shop may refuse those points, clip them, or shrink the whole model to fit.
 
 ## 3. Physical setup checklist
@@ -75,13 +75,28 @@ These were fixed in `volemetric_display_gen.py`, `projector_3d_image.py`, `proje
    * For `projector_3d_image.py`, run `apply_projector_alignment.py` instead. It moves the scene camera to the measured pose and keeps the original as `Camera_Nominal`.
 7. **Re-check.** After anything is bumped, press `A` in the tool. If all fiducials still glow, nothing changed. If not, re-measure 3–4 of them; a fit that starts close needs only a few readings.
 
-## 5. Choosing the resolution
+## 5. Aligning a block that is already etched
+
+A block made before the fiducials existed can still be used, as long as you have the `LaserOutput.dxf` it was etched from and the `LaserOutput_config.txt` written with it. Do **not** regenerate its cloud: the pixel mapping fix in section 2 moved every ray, so images from the current `volemetric_display_gen.py` do not match a cloud etched before it.
+
+Open `alignment_tool/block.html` in Chrome or Edge and load the two files. The alignment border in the cloud is made of straight rows of 20 points that alternate between a front and a back layer. The tool lights a short line and you move it until a whole row glows.
+
+1. Put the projector 15 mm further back than the design (the page gives the numbers), so all four sides of the border are inside the picture. **Edge strips** must light nothing in the glass. This matters: losing a whole side makes the fit unreliable.
+2. Measure at least 16 rows, ideally 24. Readings that disagree with the rest are flagged.
+3. Show **Front layer** and look from the side. Every dot should be on one flat sheet.
+4. **Convert an old image** turns an old `ProjectorImage.png` into one that lights the points it was meant to light.
+
+**Practise on a virtual block** hides a random projector position so you can learn the routine first.
+
+Simulated on a real 120 x 80 x 30 mm design, with 0.3 degrees of HFOV error, a 5 px lens offset, n = 1.517 instead of 1.50 and 0.2 % scale error: 24 readings light about 92 % of the wanted points (85 % in the worst case) with about 1 % strays. Not yet tried on real glass.
+
+## 6. Choosing the resolution
 
 * After the pose solve, the residual error is under ~1 px. A point every 3–5 px with a ~1 px laser spot is therefore safe.
 * Dropping to a lower resolution only makes an *unmeasured* block work if the point spacing exceeds the physical error, which is ~15 px per mm here. Measuring is far cheaper than throwing away resolution.
 * Use both depths. Fiducials all on one plane cannot tell a sideways shift from a yaw or pitch; the front/back checkerboard provides that parallax.
 
-## 6. Further: per-point camera lookup table
+## 7. Further: per-point camera lookup table
 
 If residuals stay above ~1 px even with the principal point free, the remaining error is unmodelled. Possible causes are MEMS scan non-linearity, etch-machine distortion, or a non-flat face. The next step is measuring every point instead of fitting a model:
 
