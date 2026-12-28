@@ -81,7 +81,7 @@ A block made before the fiducials existed can still be used, as long as you have
 
 Open `alignment_tool/block.html` in Chrome or Edge and load the two files. The alignment border in the cloud is made of straight rows of 20 points that alternate between a front and a back layer. The tool lights a short line and you move it until a whole row glows.
 
-1. Put the projector 15 mm further back than the design (the page gives the numbers), so all four sides of the border are inside the picture. **Edge strips** must light nothing in the glass. This matters: losing a whole side makes the fit unreliable.
+1. Put the projector 25 mm further back than the design (the page gives the numbers), so that even a rough placement keeps all four sides of the border inside the picture. **Edge strips** lights only the rim of the picture, which must fall outside the border: no short rows should glow just behind the front face, well in from the block's edges. Dots right along the block's edges belong to the safe-zone outline and can be ignored. If the border is cut off, shift towards that side or move further back. This matters: losing a whole side makes the fit unreliable.
 2. Measure at least 16 rows, ideally 24. Readings that disagree with the rest are flagged.
 3. Show **Front layer** and look from the side. Every dot should be on one flat sheet.
 4. **Convert an old image** turns an old `ProjectorImage.png` into one that lights the points it was meant to light.

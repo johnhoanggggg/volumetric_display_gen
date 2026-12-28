@@ -58,7 +58,7 @@ canvas.mini{width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;displ
 <section id="splace"><h2>Rough placement</h2>
 <p id="where"></p>
 <div class="r"><button data-show="letter">Letter F</button><button data-show="full">Full light</button><button data-show="edges">Edge strips</button></div>
-<ul class="soft" style="margin-top:10px"><li><b>Letter F:</b> hold paper where the block goes. The F must read the right way round and upright.</li><li><b>Full light:</b> the cloud should glow.</li><li><b>Edge strips:</b> only the rim of the picture is lit. Nothing inside the glass should glow. If dots glow on one side, shift the projector towards that side, or move it back a little.</li></ul>
+<ul class="soft" style="margin-top:10px"><li><b>Letter F:</b> hold paper where the block goes. The F must read the right way round and upright.</li><li><b>Full light:</b> the cloud should glow.</li><li><b>Edge strips:</b> only the rim of the picture is lit, and it should fall just outside the etched border. Look just behind the front face: short rows glowing well in from the block's edges mean the border is cut off there. Shift the projector towards that side, or move it back a little. Dots right along the block's edges are a separate outline, so ignore them.</li></ul>
 <p>Then fix the projector and the block so neither can move.</p></section>
 
 <section id="smeas"><h2>Find the rows</h2>
@@ -85,7 +85,7 @@ canvas.mini{width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;displ
 <script>
 {
 const A = window.AlignmentCore, B = window.BlockCore, V = A._vec, $ = (i) => document.getElementById(i);
-const W = 1280, H = 720, BACK = 15, NEED = 16, GOOD = 24;
+const W = 1280, H = 720, BACK = 25, NEED = 16, GOOD = 24;
 const POSE = ['tx', 'ty', 'tz', 'rx', 'ry', 'rz'];
 const S = { cfg: null, dxf: null, conf: null, pts: null, rig: null, rows: [], order: [], reads: {}, at: 0, off: 0, wide: 3, show: 'black', fit: null, truth: null, sets: {}, wanted: null, name: 'block', colour: [0, 255, 0] };
 const mask = new Uint8Array(W * H);
