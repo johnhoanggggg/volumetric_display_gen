@@ -64,8 +64,8 @@ canvas.mini{width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;displ
 <section id="smeas"><h2>Find the rows</h2>
 <div class="now" id="now"></div>
 <p class="soft" style="margin-top:10px">Look from the side. Move the light until a straight row of about 10 dots glows in the layer named above. Scattered dots at mixed depths are the main cloud. It starts only about 10 px further in and is easy to mistake for a row, so go back outwards and check there is no straighter row.</p>
-<p>The arrow keys move the light the way they point, with <kbd>Shift</kbd> for bigger steps. Only moving across the row changes the reading. Slide along it if just part of the row glows. <kbd>W</kbd> widens the light. <kbd>Enter</kbd> records, <kbd>S</kbd> skips, <kbd>Backspace</kbd> goes back. <kbd>1</kbd> to <kbd>9</kbd> show the pictures below and <kbd>V</kbd> hides the viewer on the projector.</p>
-<div class="r"><button id="out">Outwards</button><button id="in">Inwards</button><button id="wide">Width: 3 px</button><button id="rec" class="main">Record</button><button id="skip">Skip</button></div>
+<p>The arrow keys move the light the way they point, with <kbd>Shift</kbd> for bigger steps. Only moving across the row changes the reading. Slide along it if just part of the row glows. <kbd>W</kbd> widens the light. <kbd>Enter</kbd> records, <kbd>S</kbd> skips, <kbd>Backspace</kbd> goes back, <kbd>R</kbd> starts again. <kbd>1</kbd> to <kbd>9</kbd> show the pictures below and <kbd>V</kbd> hides the viewer on the projector.</p>
+<div class="r"><button id="out">Outwards</button><button id="in">Inwards</button><button id="wide">Width: 3 px</button><button id="rec" class="main">Record</button><button id="skip">Skip</button><button id="reset">Start again</button></div>
 <div id="chips"></div>
 <p id="fit" role="status" style="margin-top:12px"></p></section>
 
@@ -102,7 +102,7 @@ function load() {
     const first = B.chooseTargets(S.rows);
     if (first.length < 8) throw Error('the DXF has no alignment border that matches this config');
     S.order = first.concat(S.rows.filter((r) => r.points.length >= 15 && !first.includes(r)));
-    S.name = 'block-' + S.pts.length;
+    S.name = 'block-' + S.pts.length; S.kept = null;
     const h = S.conf.rig.glass.half_mm, zb = Math.abs(S.rows[0].points[0][2]);
     const layer = (s) => new Set(S.pts.flatMap((p, i) => (s * p[2] > zb - 0.6 && s * p[2] < zb - 0.004 ? [i] : [])));
     S.sets = { 'Front layer': layer(1), 'Back layer': layer(-1), ...S.extra };
@@ -149,7 +149,7 @@ function start() {
 }
 function record() {
   if (S.show !== 'line') { start(); return; }
-  S.reads[S.at] = B.reading(S.pred, S.off); keep(); solve();
+  S.reads[S.at] = B.reading(S.pred, S.off); S.kept = null; keep(); solve();
   if (count() === GOOD) say('');
   S.at = nextOpen(S.at + 1); start();
 }
@@ -160,6 +160,11 @@ function lineEnds() {
 }
 function move(d) { if (S.show !== 'line') start(); S.off += d; render(); }
 function back() { const last = Object.keys(S.reads).map(Number).sort((a, b) => S.order.indexOf(S.order[a]) - S.order.indexOf(S.order[b])).pop(); if (last === undefined) return; delete S.reads[last]; keep(); solve(); S.at = last; start(); }
+// clears every reading; until something new is recorded, the same key or button brings them back
+function reset() {
+  if (count()) { S.kept = S.reads; S.reads = {}; } else if (S.kept) { S.reads = S.kept; S.kept = null; } else return;
+  keep(); solve(); S.at = nextOpen(0); start();
+}
 const label = (r) => `${{ left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' }[r.side]} side, ${r.back ? 'back' : 'front'} layer`;
 function place(r) { const L = r.side === 'left' || r.side === 'right', f = r.at / (L ? H : W); return L ? (f < 0.35 ? 'lower part' : f > 0.65 ? 'upper part' : 'middle') : (f < 0.35 ? 'left part' : f > 0.65 ? 'right part' : 'middle'); }
 
@@ -178,6 +183,7 @@ function key(e) {
   else if (e.key === 's' || e.key === 'S') skip();
   else if (e.key === 'w' || e.key === 'W') widen();
   else if (e.key === 'v' || e.key === 'V') inset();
+  else if ((e.key === 'r' || e.key === 'R') && !e.repeat) reset();
   else if (/^[1-9]$/.test(e.key)) { const n = Object.keys(S.sets)[e.key - 1]; if (n) showSet(n); }
 }
 addEventListener('keydown', key);
@@ -186,7 +192,7 @@ addEventListener('click', (e) => { const b = e.target.closest && e.target.closes
 function skip() { S.at = nextOpen(S.at + 1); start(); }
 function widen() { S.wide = S.wide === 1 ? 3 : S.wide === 3 ? 9 : S.wide === 9 ? 21 : 1; if (S.show !== 'line') start(); render(); }
 $('out').onclick = (e) => move(e.shiftKey ? 10 : 1); $('in').onclick = (e) => move(e.shiftKey ? -10 : -1);
-$('rec').onclick = record; $('skip').onclick = skip; $('wide').onclick = widen;
+$('rec').onclick = record; $('skip').onclick = skip; $('reset').onclick = reset; $('wide').onclick = widen;
 
 /* ---------- pictures ---------- */
 function draw() {
@@ -253,7 +259,7 @@ pick('fimg', async (f) => {
 const down = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
 $('png').onclick = () => frame.toBlob((b) => down(b, (S.pat || S.show).replace(/\W+/g, '_') + '_aligned.png'));
 $('save').onclick = () => down(new Blob([JSON.stringify({ tool: 'block.html', readings: S.reads, points: S.pts.length, back_off_mm: BACK, params: S.fit && S.fit.params, rms_px: S.fit && S.fit.rms, solved: S.fit && A.solvedRig(S.rig, S.fit.params) }, null, 1)], { type: 'application/json' }), 'block_alignment.json');
-pick('fres', async (f) => { const o = JSON.parse(await f.text()); if (!o.readings || o.points !== S.pts.length) throw Error('it is not an alignment for this block'); S.reads = o.readings; keep(); solve(); S.at = nextOpen(0); start(); say('Alignment loaded.'); });
+pick('fres', async (f) => { const o = JSON.parse(await f.text()); if (!o.readings || o.points !== S.pts.length) throw Error('it is not an alignment for this block'); S.reads = o.readings; S.kept = null; keep(); solve(); S.at = nextOpen(0); start(); say('Alignment loaded.'); });
 
 /* ---------- practice: a hidden projector pose, seen through the 3D view ---------- */
 $('practice').onclick = () => {
@@ -261,7 +267,7 @@ $('practice').onclick = () => {
   if (!S.conf) { $('blk').textContent = 'Load the config and DXF first, then practise on that block.'; return; }
   const u = (a) => (Math.random() * 2 - 1) * a; let t, m;
   do { t = { tx: u(3), ty: u(2), tz: u(4), rx: u(1), ry: u(1), rz: u(1), dior: 0.017, dhfov: u(0.2) }; m = A.makeModel(S.rig, t); } while (S.order.some((r) => { const q = A.pointToPixel(m, r.points[r.points.length >> 1]); return q[0] < 12 || q[0] > W - 12 || q[1] < 12 || q[1] > H - 12; }));
-  S.truth = t; S.reads = {}; S.uvT = S.pts.map((p) => A.pointToPixel(m, p)); $('practice').setAttribute('aria-pressed', true);
+  S.truth = t; S.reads = {}; S.kept = null; S.uvT = S.pts.map((p) => A.pointToPixel(m, p)); $('practice').setAttribute('aria-pressed', true);
   solve(); S.at = 0; say(''); start();
 };
 const litNow = () => { const o = []; S.uvT.forEach((q, i) => { if (!q) return; const x = Math.floor(q[0]), y = Math.floor(q[1]); if (x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x]) o.push(i); }); return o; };
@@ -296,7 +302,7 @@ function projView() {
   if (S.show === 'line') {
     const [i, a] = arrows(), o = S.off;
     text(`${Math.abs(o)} px ${o < 0 ? 'inside' : 'outside'} the expected place.  ${i} inwards,  ${a} along the row`, 12, VH - 38, '500 17' + F, '#fff', 'left');
-    text(n >= NEED ? 'Enter records.  Show: ' + names.map((m, j) => `${j + 1} ${m}`).join(', ') : 'Enter records.  S skip,  W width,  Backspace undo,  V hide this', 12, VH - 14, '500 15' + F, '#b9d6d1', 'left');
+    text(n >= NEED ? 'Enter records.  Show: ' + names.map((m, j) => `${j + 1} ${m}`).join(', ') : 'Enter records.  S skip,  W width,  Backspace undo,  ' + (S.kept ? 'R bring rows back' : 'R start again') + ',  V hide', 12, VH - 14, '500 15' + F, '#b9d6d1', 'left');
   } else { text(t, 12, VH - 38, '500 17' + F, '#fff', 'left'); text('Enter goes back to the rows.  Show: ' + names.map((m, j) => `${j + 1} ${m}`).join(', '), 12, VH - 14, '500 15' + F, '#b9d6d1', 'left'); }
 }
 function arrows() { const d = S.pred.dir, side = Math.abs(d[0]) > Math.abs(d[1]); return [side ? (d[0] > 0 ? '←' : '→') : (d[1] > 0 ? '↓' : '↑'), side ? '↑ ↓' : '← →']; }
@@ -334,6 +340,7 @@ function render() {
   }
   const n = count(), r = S.order[S.at], fitOk = n >= NEED && S.fit.rms < 1.6, left = S.out ? S.out.size : 0, bad = Object.entries(S.err || {}).filter(([i, e]) => S.out.has(i) || (n >= 8 && e > Math.max(2.5, 2.5 * S.fit.rms)));
   $('now').innerHTML = `<b>${label(r)}, ${place(r)}</b><span class="soft">${n === S.order.length ? 'Every row is recorded. Go on to Show it below. ' : S.show === 'line' ? `Row ${S.at + 1} of ${S.order.length}. ` : 'Paused. Press Enter to go back to this row. '}${n} recorded, ${n < NEED ? NEED - n + ' more needed' : n < GOOD ? 'enough to try, ' + (GOOD - n) + ' more is better' : 'plenty'}.</span>${S.at in S.reads && S.show === 'line' && n < S.order.length ? '<br><span class="soft">Measuring this row again.</span>' : ''}`;
+  $('reset').textContent = !n && S.kept ? 'Undo start again' : 'Start again'; $('reset').disabled = !n && !S.kept;
   $('wide').textContent = `Width: ${S.wide} px`;
   $('chips').innerHTML = '';
   for (const i of Object.keys(S.reads)) { const b = document.createElement('button'), q = S.order[i], o = bad.some(([k]) => k === i); b.textContent = `${q.side} ${q.back ? 'back' : 'front'}${o ? `, ${S.err[i].toFixed(0)} px out` : ''}`; if (o) b.className = 'off'; b.title = 'Measure this row again'; b.onclick = () => { S.at = +i; start(); }; $('chips').append(b); }
