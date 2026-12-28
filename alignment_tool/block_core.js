@@ -188,13 +188,31 @@
     return warpFrom(M.map((r, i) => r[n] / r[i]));
   }
 
-  // Nine patches for tuning the middle of the picture: the clearest dots of
-  // one flat layer near each place, front and back in turn.
-  const places = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.2], [0.5, 0.8], [0.2, 0.2], [0.8, 0.8], [0.8, 0.2], [0.2, 0.8]];
-  function patch(model, pts, layers, k, keep) {
-    const uv = pts.map((p) => A.pointToPixel(model, p)), set = layers[k % layers.length], c = [places[k][0] * W, places[k][1] * H];
-    const near = [...set].filter((i) => uv[i] && Math.abs(uv[i][0] - c[0]) < 200 && Math.abs(uv[i][1] - c[1]) < 120);
-    return new Set(clearest(uv, near, keep || 24));
+  // Places for tuning the middle of the picture.
+  const places = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.2], [0.5, 0.8]];
+  // Pixels in the gaps BETWEEN dots, around place k (or all over the picture when
+  // k is undefined).  Lit together they hit nothing if the alignment is right, so
+  // that part of the block goes dark; a few px off, they hit dots and it glows.
+  // The best gaps are empty in the middle and closely surrounded by dots, so that a
+  // small error in any direction shows.  They are spread evenly over the area.
+  function gaps(uv, k) {
+    const g = new Map(), all = k === undefined, x0 = all ? 0 : places[k][0] * W - 200, y0 = all ? 0 : places[k][1] * H - 120, w = all ? W : 400, h = all ? H : 240, step = all ? 2 : 1, cell = all ? 80 : 40, per = all ? 5 : 2;
+    for (const q of uv) { if (!q) continue; const t = (q[0] >> 4) * 4096 + (q[1] >> 4); if (!g.has(t)) g.set(t, []); g.get(t).push(q); }
+    const best = new Map(), ring = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => [5 * Math.cos(i * Math.PI / 4), 5 * Math.sin(i * Math.PI / 4)]);
+    for (let y = Math.max(8, Math.floor(y0)); y < Math.min(H - 8, y0 + h); y += step) for (let x = Math.max(8, Math.floor(x0)); x < Math.min(W - 8, x0 + w); x += step) {
+      const near = []; let clear = true;
+      for (let a = -1; a <= 1 && clear; a++) for (let b = -1; b <= 1 && clear; b++) for (const q of g.get(((x >> 4) + a) * 4096 + (y >> 4) + b) || []) { const u = q[0] - x - 0.5, v = q[1] - y - 0.5, d = u * u + v * v; if (d < 17) { clear = false; break; } if (d < 130) near.push([u, v, d]); }
+      if (!clear || near.length < 5) continue;
+      let c = 0, lo = 1e9, sum = 0; for (const q of near) c += Math.exp(-q[2] / 8);
+      for (const r of ring) { let e = 0; for (const q of near) e += Math.exp(-((q[0] - r[0]) ** 2 + (q[1] - r[1]) ** 2) / 8); sum += e / 8; lo = Math.min(lo, e); }
+      const t = Math.floor((x - x0) / cell) * 100 + Math.floor((y - y0) / cell); if (!best.has(t)) best.set(t, []); best.get(t).push([sum + lo - 4 * c, x, y]);
+    }
+    const out = [];
+    for (const list of best.values()) {
+      list.sort((a, b) => b[0] - a[0]); let n = 0;
+      for (const [, x, y] of list) { if (n >= per) break; if (out.every((o) => Math.abs(o[0] - x) > 9 || Math.abs(o[1] - y) > 9)) { out.push([x, y]); n++; } }
+    }
+    return out;
   }
   // indices with the most room around them on the projector picture
   function clearest(uv, list, keep) {
@@ -224,5 +242,5 @@
     return Object.assign({}, rig, { projector: { position: A.makeModel(rig, { tz: mm }).C, rotation: rig.projector.rotation } });
   }
 
-  return { W, H, parseDxf, parseConfig, findRows, chooseTargets, predictRow, reading, drawPoints, warpFrom, fitWarp, patch, clearest, places, decodeOldImage, backedOff };
+  return { W, H, parseDxf, parseConfig, findRows, chooseTargets, predictRow, reading, drawPoints, warpFrom, fitWarp, gaps, clearest, places, decodeOldImage, backedOff };
 });

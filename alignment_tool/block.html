@@ -72,8 +72,8 @@ canvas.mini{width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;displ
 <section id="stune"><h2>Tune the middle</h2>
 <p>The rows only measure the rim. A projector that scans a laser can still be a few pixels off inside it, so do this once the rows agree.</p>
 <div class="now" id="tnow" role="status"></div>
-<p style="margin-top:10px">Look from the side, level with the glass. About 24 dots glow in one part of the block. Use all four arrow keys until they fall into one flat sheet, seen as a thin line, with none floating at other depths. Then press <kbd>Enter</kbd> for the next patch. <kbd>W</kbd> changes the spot size.</p>
-<div class="r"><button id="tune">Start tuning</button><button id="spot">Spot: 5 px</button><button id="untune">Clear tuning</button></div></section>
+<ol style="margin:10px 0;padding-left:22px"><li>Dim the room. The light now aims at the gaps between dots, so <b>one part of the block goes dark when it is right</b>. You can watch from any angle.</li><li>Press <kbd>Space</kbd> to try the next position, and stop when that part goes darkest.</li><li>Nudge with the arrow keys. If several positions look equally dark, stop in the middle of them.</li><li>Press <kbd>Enter</kbd> for the next part. There are five.</li></ol>
+<div class="r"><button id="tune">Start tuning</button><button id="hop">Next position</button><button id="spot">Spot: 5 px</button><button id="untune">Clear tuning</button></div></section>
 
 <section id="sshow"><h2>Show it</h2>
 <p id="ready" class="soft"></p>
@@ -98,7 +98,7 @@ const POSE = ['tx', 'ty', 'tz', 'rx', 'ry', 'rz'];
 const LENS = ['dhfov', 'dcx', 'dcy'], GLASS = ['dscale', 'dior'];
 const WIDE = { tx: 15, ty: 15, tz: 25, rx: 8, ry: 4, rz: 4, dhfov: 3, dcx: 40, dcy: 250, dscale: 0.02, dior: 0.02 };
 const fitTo = (o) => A.solve(S.rig, o, { free: o.length < 8 ? POSE : o.length < 20 ? POSE.concat(LENS) : POSE.concat(LENS, GLASS), sigmaPx: 0.8, priors: o.length < 8 ? undefined : WIDE });
-const S = { cfg: null, dxf: null, conf: null, pts: null, rig: null, rows: [], order: [], reads: {}, at: 0, off: 0, wide: 3, show: 'black', fit: null, truth: null, sets: {}, wanted: null, name: 'block', colour: [0, 255, 0], inset: true, tunes: {}, patch: 0, shift: [0, 0], spot: 2 };
+const S = { cfg: null, dxf: null, conf: null, pts: null, rig: null, rows: [], order: [], reads: {}, at: 0, off: 0, wide: 3, show: 'black', fit: null, truth: null, sets: {}, wanted: null, name: 'block', colour: [0, 255, 0], inset: true, tunes: {}, patch: 0, shift: [0, 0], hop: 0, spots: [], spot: 2 };
 const mask = new Uint8Array(W * H);
 
 /* ---------- loading ---------- */
@@ -118,12 +118,11 @@ function load() {
     const layer = (s) => new Set(S.pts.flatMap((p, i) => (s * p[2] > zb - 0.6 && s * p[2] < zb - 0.004 ? [i] : [])));
     const rowDots = new Set(S.rows.filter((q) => !q.back).flatMap((q) => q.points)), front = layer(1);
     // two checks that still work when neighbouring dots are too close together to light one at a time
-    S.layers = [front, layer(-1)];
-    S.sets = { 'Front frame': new Set(S.pts.flatMap((p, i) => (rowDots.has(p) ? [i] : []))), 'Clear dots': () => clearest(front), 'Front layer': layer(1), 'Back layer': layer(-1), ...S.extra };
+    S.sets = { 'Front frame': new Set(S.pts.flatMap((p, i) => (rowDots.has(p) ? [i] : []))), 'Clear dots': () => clearest(front), 'Front layer': layer(1), 'Back layer': layer(-1), ...S.extra, 'Dark test': () => null };
     if (!S.truth) {
       let o = null; try { o = JSON.parse(localStorage.getItem(S.name)); const g = JSON.parse(localStorage.getItem(S.name + '-rig')); if (g) S.rig = g; } catch {}
       S.reads = o || (window.BLOCK && BLOCK.readings) || {};
-      try { S.tunes = JSON.parse(localStorage.getItem(S.name + '-tune')) || {}; } catch { S.tunes = {}; }
+      try { S.tunes = JSON.parse(localStorage.getItem(S.name + '-dark')) || {}; } catch { S.tunes = {}; }
     }
     const n = h.map((v) => +(2 * v).toFixed(1));
     $('blk').textContent = `${n.join(' × ')} mm block, ${S.pts.length.toLocaleString('en')} points, ${S.rows.length} border rows found.`; $('blk').className = '';
@@ -167,20 +166,26 @@ function solve() {
     S.fit.rms = Math.sqrt(use.reduce((a, i) => a + S.err[i] ** 2, 0) / use.length);
   }
 }
-/* ---------- tuning the middle, one patch of clear dots at a time ---------- */
-const canTune = () => count() >= NEED && S.fit.rms < 2.5;
+/* ---------- tuning the middle: aim at the gaps between dots and look for the darkest position ---------- */
+const N = B.places.length;
+const canTune = () => !!S.fit && count() >= NEED && S.fit.rms < 2.5;
+const seen = () => { const m = model(); return S.pts.map((p) => A.pointToPixel(m, p)); };
 function tune(k) {
   if (!canTune()) { say(`Record at least ${NEED} rows that agree before tuning the middle.`, true); return; }
-  S.patch = k; S.shift = [0, 0]; S.show = 'tune'; S.wanted = B.patch(model(), S.pts, S.layers, k); say(''); render();
+  S.patch = k; S.shift = [0, 0]; S.hop = 0; S.show = 'tune'; S.uv = seen(); S.spots = B.gaps(S.uv, k); say(''); render();
 }
-const canTuneNow = () => !!S.fit && canTune();
-const nextPatch = () => { for (let k = 0; k < B.places.length; k++) if (!(k in S.tunes)) return k; return 0; };
-function shifted() { const m = model(), w = m.warp; return { ...m, warp: (q) => { const p = w ? w(q) : q; return [p[0] + S.shift[0], p[1] + S.shift[1]]; } }; }
+const nextPatch = () => { for (let k = 0; k < N; k++) if (!(k in S.tunes)) return k; return 0; };
+/* positions to try, nearest first, 3 px apart and up to 10 px away */
+const HOPS = []; for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) if (Math.hypot(a, b) < 3.4) HOPS.push([3 * a, 3 * b]);
+HOPS.sort((p, q) => Math.round(Math.hypot(...p)) - Math.round(Math.hypot(...q)) || Math.atan2(p[1], p[0]) - Math.atan2(q[1], q[0]));
+function hop() { if (S.show !== 'tune') return; S.hop = (S.hop + 1) % HOPS.length; S.shift = HOPS[S.hop].slice(); render(); }
 function recordPatch() {
-  const m = shifted(); S.tunes[S.patch] = [...S.wanted].slice(0, 6).map((i) => ({ point: S.pts[i], uv: A.pointToPixel(m, S.pts[i]) }));
+  // the whole patch moved together, so any dots in it carry the same shift
+  const [px, py] = B.places[S.patch], near = S.uv.map((q, i) => i).filter((i) => S.uv[i] && Math.abs(S.uv[i][0] - px * W) < 200 && Math.abs(S.uv[i][1] - py * H) < 120);
+  S.tunes[S.patch] = [0, 1, 2, 3, 4, 5].map((k) => near[Math.floor((k + 0.5) / 6 * near.length)]).map((i) => ({ point: S.pts[i], uv: [S.uv[i][0] + S.shift[0], S.uv[i][1] + S.shift[1]] }));
   keep(); solve();
-  const n = Object.keys(S.tunes).length;
-  if (S.patch + 1 < B.places.length || n < B.places.length) tune(n < B.places.length ? nextPatch() : S.patch + 1); else { showSet('Clear dots'); say('All nine patches are tuned. These are the clear dots: they should form one flat sheet. Press T to go round again.'); }
+  if (Object.keys(S.tunes).length < N) tune(nextPatch()); else if (S.patch + 1 < N) tune(S.patch + 1);
+  else { showSet('Dark test'); say('Tuning done. This is the dark test: the block should be at its darkest now, and moving the light 4 or 5 px with any arrow key should make it clearly brighter. Then look at Clear dots and Box.'); }
 }
 function untune() { S.tunes = {}; keep(); solve(); if (S.show === 'tune') tune(0); else render(); }
 function spot() { S.spot = S.spot === 2 ? 1 : S.spot === 1 ? 0 : 2; render(); }
@@ -196,7 +201,7 @@ function record() {
   if (count() === GOOD) say('');
   S.at = nextOpen(S.at + 1); start();
 }
-const keep = () => { if (!S.truth) try { localStorage.setItem(S.name, JSON.stringify(S.reads)); localStorage.setItem(S.name + '-tune', JSON.stringify(S.tunes)); } catch {} };
+const keep = () => { if (!S.truth) try { localStorage.setItem(S.name, JSON.stringify(S.reads)); localStorage.setItem(S.name + '-dark', JSON.stringify(S.tunes)); } catch {} };
 function lineEnds() {
   const { a, b, dir } = S.pred, L = Math.hypot(b[0] - a[0], b[1] - a[1]), t = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], f = (p) => [0, 1].map((k) => p[k] + dir[k] * S.off + t[k] * S.along);
   return { a: f(a), b: f(b), dir, t, L };
@@ -218,7 +223,7 @@ function place(r) { const L = r.side === 'left' || r.side === 'right', f = r.at 
 function key(e) {
   if (!S.conf || e.ctrlKey || e.metaKey || e.altKey) return;
   const s = e.shiftKey ? 10 : 1, a = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
-  if (a && S.show === 'tune') { S.shift = [S.shift[0] + a[0] * s, S.shift[1] + a[1] * s]; render(); e.preventDefault(); return; }
+  if (a && (S.show === 'tune' || S.show === 'dark')) { S.shift = [S.shift[0] + a[0] * s, S.shift[1] + a[1] * s]; render(); e.preventDefault(); return; }
   if (a) {
     if (S.show !== 'line') start();
     // across the row is the measurement; along it only slides the light to cover the row
@@ -227,9 +232,10 @@ function key(e) {
     e.preventDefault();
   }
   else if (e.key === 'Enter' && !/^(BUTTON|INPUT)$/.test(e.target.tagName)) { if (S.show === 'tune') recordPatch(); else record(); e.preventDefault(); }
+  else if (e.key === ' ' && S.show === 'tune' && !/^(BUTTON|INPUT)$/.test(e.target.tagName)) { hop(); e.preventDefault(); }
   else if (e.key === 'Backspace') { if (S.show === 'tune') tune(Math.max(0, S.patch - 1)); else back(); e.preventDefault(); }
-  else if (e.key === 's' || e.key === 'S') { if (S.show === 'tune') tune((S.patch + 1) % B.places.length); else skip(); }
-  else if (e.key === 'w' || e.key === 'W') { if (S.show === 'tune' || S.show === 'points') spot(); else widen(); }
+  else if (e.key === 's' || e.key === 'S') { if (S.show === 'tune') tune((S.patch + 1) % N); else skip(); }
+  else if (e.key === 'w' || e.key === 'W') { if (S.show === 'tune' || S.show === 'points' || S.show === 'dark') spot(); else widen(); }
   else if (e.key === 't' || e.key === 'T') tune(nextPatch());
   else if (e.key === 'v' || e.key === 'V') inset();
   else if ((e.key === 'r' || e.key === 'R') && !e.repeat) reset();
@@ -242,7 +248,7 @@ function skip() { S.at = nextOpen(S.at + 1); start(); }
 function widen() { S.wide = S.wide === 1 ? 3 : S.wide === 3 ? 9 : S.wide === 9 ? 21 : 1; if (S.show !== 'line') start(); render(); }
 $('out').onclick = (e) => move(e.shiftKey ? 10 : 1); $('in').onclick = (e) => move(e.shiftKey ? -10 : -1);
 $('rec').onclick = record; $('skip').onclick = skip; $('reset').onclick = reset; $('wide').onclick = widen;
-$('tune').onclick = () => (S.show === 'tune' ? recordPatch() : tune(nextPatch())); $('spot').onclick = spot; $('untune').onclick = untune;
+$('tune').onclick = () => (S.show === 'tune' ? recordPatch() : tune(nextPatch())); $('hop').onclick = hop; $('spot').onclick = spot; $('untune').onclick = untune;
 
 /* ---------- pictures ---------- */
 function draw() {
@@ -261,7 +267,10 @@ function draw() {
       if (Math.abs(n) <= Math.max(r, 0.5) && l >= -2 && l <= L + 2) mask[y * W + x] = 1;
     }
   } else if (S.show === 'points' && S.wanted) S.lost = B.drawPoints(model(), S.pts, S.wanted, S.spot, mask);
-  else if (S.show === 'tune') S.lost = B.drawPoints(shifted(), S.pts, S.wanted, S.spot, mask);
+  else if (S.show === 'tune' || S.show === 'dark') {
+    const r = Math.min(1, S.spot);
+    for (const [x, y] of S.spots) for (let b = y + S.shift[1] - r; b <= y + S.shift[1] + r; b++) for (let a = x + S.shift[0] - r; a <= x + S.shift[0] + r; a++) if (a >= 0 && b >= 0 && a < W && b < H) mask[b * W + a] = 1;
+  }
 }
 let popup = null;
 const frame = document.createElement('canvas'); frame.width = W; frame.height = H;
@@ -296,7 +305,7 @@ $('inset').onclick = inset;
 document.querySelectorAll('[data-show]').forEach((b) => { b.onclick = () => { S.show = b.dataset.show; render(); }; });
 /* the dots of a set with the most room around them, seen from the measured projector position */
 function clearest(set, keep = 60) { const m = model(); return new Set(B.clearest(S.pts.map((p) => A.pointToPixel(m, p)), [...set], keep)); }
-const showSet = (n) => { S.wanted = typeof S.sets[n] === 'function' ? S.sets[n]() : S.sets[n]; S.pat = n; S.show = 'points'; say(''); render(); };
+const showSet = (n) => { if (n === 'Dark test') { S.uv = seen(); S.spots = B.gaps(S.uv); S.shift = [0, 0]; S.pat = n; S.show = 'dark'; say(''); render(); return; } S.wanted = typeof S.sets[n] === 'function' ? S.sets[n]() : S.sets[n]; S.pat = n; S.show = 'points'; say(''); render(); };
 function pats() { $('pats').innerHTML = ''; for (const n in S.sets) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => showSet(n); $('pats').append(b); } }
 
 pick('fimg', async (f) => {
@@ -324,7 +333,7 @@ $('practice').onclick = () => {
   S.truth = t; S.reads = {}; S.tunes = {}; S.kept = null; S.uvT = S.pts.map((p) => A.pointToPixel(m, p)); $('practice').setAttribute('aria-pressed', true);
   solve(); S.at = 0; say(''); start();
 };
-const litNow = () => { const o = []; S.uvT.forEach((q, i) => { if (!q) return; const x = Math.floor(q[0]), y = Math.floor(q[1]); if (x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x]) o.push(i); }); return o; };
+const litNow = () => { const o = [], dark = S.show === 'tune' || S.show === 'dark'; if (dark) { const f = new Uint8Array(W * H); for (let y = 2; y < H - 2; y++) for (let x = 2; x < W - 2; x++) if (mask[y * W + x]) for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) f[(y + b) * W + x + a] = 1; S.uvT.forEach((q, i) => { if (!q) return; const x = Math.floor(q[0]), y = Math.floor(q[1]); if (x >= 0 && y >= 0 && x < W && y < H && f[y * W + x]) o.push(i); }); return o; } S.uvT.forEach((q, i) => { if (!q) return; const x = Math.floor(q[0]), y = Math.floor(q[1]); if (x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x]) o.push(i); }); return o; };
 
 /* ---------- 3D view ---------- */
 const cv = $('view'); let yaw = -0.95, pit = 0.3, drag = null;
@@ -347,7 +356,7 @@ function view() {
 const VW = 620, VH = 420;
 function projView() {
   const k = popup && !popup.closed && popup.document.getElementById('v'); if (!k) return;
-  const on = S.inset && (S.show === 'line' || (S.truth && (S.show === 'points' || S.show === 'tune'))); k.style.display = on ? 'block' : 'none'; if (!on) return;
+  const on = S.inset && (S.show === 'line' || (S.truth && (S.show === 'points' || S.show === 'tune' || S.show === 'dark'))); k.style.display = on ? 'block' : 'none'; if (!on) return;
   const g = k.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#000'; g.fillRect(0, 0, VW, VH);
   g.save(); g.translate(0, 44); const t = scene(g, VW, VH - 104); g.restore();
   const text = (m, x, y, f, c, al) => { g.font = f; g.fillStyle = c; g.textAlign = al; g.fillText(m, x, y); }, n = count(), F = 'px system-ui,sans-serif', names = Object.keys(S.sets).slice(0, 9);
@@ -357,15 +366,16 @@ function projView() {
     const [i, a] = arrows(), o = S.off;
     text(`${Math.abs(o)} px ${o < 0 ? 'inside' : 'outside'} the expected place.  ${i} inwards,  ${a} along the row`, 12, VH - 38, '500 17' + F, '#fff', 'left');
     text(n >= NEED ? 'Enter records.  Show: ' + names.map((m, j) => `${j + 1} ${m}`).join(', ') : 'Enter records.  S skip,  W width,  Backspace undo,  ' + (S.kept ? 'R bring rows back' : 'R start again') + ',  V hide', 12, VH - 14, '500 15' + F, '#b9d6d1', 'left');
-  } else { text(t, 12, VH - 38, '500 17' + F, '#fff', 'left'); text(S.show === 'tune' ? 'Arrows move the dots.  Enter records,  S skip,  W spot size' : 'Enter goes back to the rows,  T tunes the middle.  Show: ' + (S.show === 'tune' ? '' : names.map((m, j) => `${j + 1} ${m}`).join(', ')), 12, VH - 14, '500 15' + F, '#b9d6d1', 'left'); }
+  } else { text(t, 12, VH - 38, '500 17' + F, '#fff', 'left'); text(S.show === 'tune' ? 'Make it go dark.  Space next position,  arrows nudge,  Enter records' : 'Enter goes back to the rows,  T tunes the middle.  Show: ' + (S.show === 'tune' ? '' : names.map((m, j) => `${j + 1} ${m}`).join(', ')), 12, VH - 14, '500 15' + F, '#b9d6d1', 'left'); }
 }
-const patchName = () => `Patch ${S.patch + 1} of ${B.places.length}: ${['middle', 'left', 'right', 'bottom', 'top', 'bottom left', 'top right', 'bottom right', 'top left'][S.patch]}, ${S.patch % 2 ? 'back' : 'front'} layer`;
+const patchName = () => `Part ${S.patch + 1} of ${N}: ${['middle', 'left', 'right', 'bottom', 'top'][S.patch]}`;
 function arrows() { const d = S.pred.dir, side = Math.abs(d[0]) > Math.abs(d[1]); return [side ? (d[0] > 0 ? '←' : '→') : (d[1] > 0 ? '↓' : '↑'), side ? '↑ ↓' : '← →']; }
 function scene(g, w, h) {
   const [hx, hy, hz] = S.conf.rig.glass.half_mm, R = Math.hypot(hx, hy, hz), D = R * 5, s = Math.min(w, h * 1.25) / (R * 2.15), cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit);
   const pr = (P) => { const a = cy * P[0] + sy * P[2], b = -sy * P[0] + cy * P[2], c = cp * P[1] - sp * b, e = sp * P[1] + cp * b, k = s * D / (D - e); return [w / 2 + a * k, h * 0.54 - c * k]; };
   const lit = S.truth ? litNow() : null;
   g.fillStyle = 'rgba(134,190,183,.28)'; for (let i = 0; i < S.pts.length; i += 2) { const q = pr(S.pts[i]); g.fillRect(q[0], q[1], 1, 1); }
+  if (S.show === 'tune' && !lit) { const [px, py] = B.places[S.patch]; g.fillStyle = '#8fd6ff'; for (let i = 0; i < S.pts.length; i += 2) { const u = S.uv[i]; if (!u || Math.abs(u[0] - px * W) > 200 || Math.abs(u[1] - py * H) > 120) continue; const q = pr(S.pts[i]); g.fillRect(q[0], q[1], 1.3, 1.3); } }
   const E = [hz, -hz].flatMap((z) => [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]].map(([x, y]) => pr([x, y, z])));
   g.strokeStyle = 'rgba(200,235,228,.6)'; g.lineWidth = 1.2; g.beginPath(); for (const [a, b] of [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) { g.moveTo(...E[a]); g.lineTo(...E[b]); } g.stroke();
   g.font = '500 14px system-ui,sans-serif'; g.textAlign = 'center'; g.fillStyle = '#a9c9c4'; const f = pr([0, -hy, hz]); g.fillText('front, facing the projector', f[0], f[1] + 20);
@@ -376,11 +386,12 @@ function scene(g, w, h) {
     if (q.length === 4) { g.beginPath(); q.forEach((k, i) => (i ? g.lineTo(...k) : g.moveTo(...k))); g.closePath(); g.fillStyle = `rgba(${c},.22)`; g.fill(); g.strokeStyle = `rgba(${c},.8)`; g.lineWidth = 1.5; g.stroke(); }
   }
   if (S.show === 'line') { const r = S.order[S.at]; g.strokeStyle = '#8fd6ff'; g.lineWidth = 2; const a = pr(r.points[0]), b = pr(r.points[r.points.length - 1]), n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ox = -(b[1] - a[1]) / n * 7, oy = (b[0] - a[0]) / n * 7; g.beginPath(); g.moveTo(a[0] + ox, a[1] + oy); g.lineTo(b[0] + ox, b[1] + oy); g.lineTo(b[0] - ox, b[1] - oy); g.lineTo(a[0] - ox, a[1] - oy); g.closePath(); g.stroke(); }
-  else if ((S.show === 'points' || S.show === 'tune') && !lit) { g.fillStyle = '#8fd6ff'; for (const i of S.wanted) { const q = pr(S.pts[i]); g.fillRect(q[0] - 1, q[1] - 1, 2.5, 2.5); } }
-  if (lit) { const z = lit.length > 5000 ? 1.4 : 3; for (const i of lit) { g.fillStyle = (S.show === 'points' || S.show === 'tune') && !S.wanted.has(i) ? '#ff7355' : '#fff0b5'; const q = pr(S.pts[i]); g.fillRect(q[0] - z / 2, q[1] - z / 2, z, z); } }
-  const L = S.show === 'line' ? 'The blue box marks the row to look for.' : S.show === 'points' ? (lit ? '' : 'These points should glow.') : '';
+  else if (S.show === 'points' && !lit) { g.fillStyle = '#8fd6ff'; for (const i of S.wanted) { const q = pr(S.pts[i]); g.fillRect(q[0] - 1, q[1] - 1, 2.5, 2.5); } }
+  if (lit) { const z = lit.length > 5000 ? 1.4 : 3; for (const i of lit) { g.fillStyle = S.show === 'points' && !S.wanted.has(i) ? '#ff7355' : '#fff0b5'; const q = pr(S.pts[i]); g.fillRect(q[0] - z / 2, q[1] - z / 2, z, z); } }
+  const L = S.show === 'line' ? 'The blue box marks the row to look for.' : S.show === 'points' ? (lit ? '' : 'These points should glow.') : S.show === 'tune' ? 'Watch the blue part. It should go dark.' : '';
   let t = S.truth ? 'Practice block. The coloured sheet is the light, cream dots are glowing. ' + L : L;
-  if (lit && (S.show === 'points' || S.show === 'tune')) { const ok = lit.filter((i) => S.wanted.has(i)).length; t = `Practice block: ${ok} of ${S.wanted.size} wanted points glow, ${lit.length - ok} others.`; S.score = [ok, S.wanted.size, lit.length - ok]; }
+  if (lit && (S.show === 'tune' || S.show === 'dark')) { t = `Practice block: ${lit.length} dots glow. Fewer is better.`; S.score = [0, 0, lit.length]; }
+  if (lit && S.show === 'points') { const ok = lit.filter((i) => S.wanted.has(i)).length; t = `Practice block: ${ok} of ${S.wanted.size} wanted points glow, ${lit.length - ok} others.`; S.score = [ok, S.wanted.size, lit.length - ok]; }
   return t;
 }
 addEventListener('resize', view);
@@ -396,9 +407,9 @@ function render() {
     $('pos').innerHTML = `Light is <b>${Math.abs(o)} px ${o < 0 ? 'inside' : o > 0 ? 'outside' : 'from'}</b> the expected place. <kbd>${inward}</kbd> moves it inwards. ${along.split(' ').map((x) => `<kbd>${x}</kbd>`).join(' ')} slide it along the row.`;
   }
   const done = Object.keys(S.tunes).length, tn = S.show === 'tune', [du, dv] = S.shift;
-  $('tnow').innerHTML = tn ? `<b>${patchName()}</b><span class="soft">The sheet sits just ${S.patch % 2 ? 'in front of the back' : 'behind the front'} face. Moved ${Math.abs(du)} px ${du < 0 ? 'left' : 'right'}, ${Math.abs(dv)} px ${dv < 0 ? 'down' : 'up'}. ${done} of 9 recorded.</span>` : `<span class="soft">${done ? done + ' of 9 patches recorded.' : canTuneNow() ? 'Ready. The first patch is in the middle.' : `Needs ${NEED} rows that agree first.`}</span>`;
-  $('tune').textContent = tn ? 'Record patch' : done && done < 9 ? 'Carry on tuning' : done ? 'Tune again' : 'Start tuning'; $('tune').className = tn ? 'main' : ''; $('tune').disabled = !canTuneNow();
-  $('spot').textContent = `Spot: ${2 * S.spot + 1} px`; $('untune').disabled = !done;
+  $('tnow').innerHTML = tn ? `<b>${patchName()}</b><span class="soft">Make this part of the block as dark as you can. Moved ${Math.abs(du)} px ${du < 0 ? 'left' : 'right'}, ${Math.abs(dv)} px ${dv < 0 ? 'down' : 'up'}. ${done} of ${N} recorded.</span>` : `<span class="soft">${done ? `${done} of ${N} parts recorded.` : canTune() ? 'Ready. The first part is in the middle.' : `Needs ${NEED} rows that agree first.`}</span>`;
+  $('tune').textContent = tn ? 'Record' : done && done < N ? 'Carry on tuning' : done ? 'Tune again' : 'Start tuning'; $('tune').className = tn ? 'main' : ''; $('tune').disabled = !canTune(); $('hop').hidden = !tn;
+  $('spot').textContent = `Spot: ${2 * (tn || S.show === 'dark' ? Math.min(1, S.spot) : S.spot) + 1} px`; $('untune').disabled = !done;
   const n = count(), r = S.order[S.at], fitOk = n >= NEED && S.fit.rms < 1.6, left = S.out ? S.out.size : 0, bad = Object.entries(S.err || {}).filter(([i, e]) => S.out.has(i) || (n >= 8 && e > Math.max(3, 2.5 * S.fit.rms)));
   $('now').innerHTML = `<b>${label(r)}, ${place(r)}</b><span class="soft">${n === S.order.length ? 'Every row is recorded. Go on to Show it below. ' : S.show === 'line' ? `Row ${S.at + 1} of ${S.order.length}. ` : 'Paused. Press Enter to go back to this row. '}${n} recorded, ${n < NEED ? NEED - n + ' more needed' : n < GOOD ? 'enough to try, ' + (GOOD - n) + ' more is better' : 'plenty'}.</span>${S.at in S.reads && S.show === 'line' && n < S.order.length ? '<br><span class="soft">Measuring this row again.</span>' : ''}`;
   $('reset').textContent = !n && S.kept ? 'Undo start again' : 'Start again'; $('reset').disabled = !n && !S.kept;
@@ -409,7 +420,7 @@ function render() {
   if (fitOk) { const q = A.solvedRig(S.rig, S.fit.params), h = S.conf.rig.glass.half_mm; $('fit').innerHTML += `<br><span class="soft">Lens found ${(q.position_mm[2] - h[2]).toFixed(0)} mm in front of the face and ${Math.abs(q.position_mm[1]).toFixed(0)} mm ${q.position_mm[1] >= 0 ? 'above' : 'below'} its middle, ${q.hfov_deg.toFixed(1)}° wide. ${gapText(q.position_mm)}</span>`; }
   $('ready').textContent = fitOk ? 'Start with Front frame: seen from the side, broken lines around the edge of the cloud, all just behind the front face. Tune the middle next. Then Clear dots: about 60 separate dots, all at that same depth. Front layer has many more dots and only looks clean if the projector is sharp and close to the planned spot.' : n >= NEED ? 'The readings disagree too much to trust this yet.' : `You can look now, but it needs at least ${NEED} readings to line up.`;
   document.querySelectorAll('[data-show]').forEach((b) => b.setAttribute('aria-pressed', S.show === b.dataset.show));
-  [...$('pats').children].forEach((b) => b.setAttribute('aria-pressed', S.show === 'points' && S.pat === b.textContent));
+  [...$('pats').children].forEach((b) => b.setAttribute('aria-pressed', (S.show === 'points' || S.show === 'dark') && S.pat === b.textContent));
   $('png').disabled = S.show === 'black';
 }
 
