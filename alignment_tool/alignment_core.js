@@ -218,7 +218,8 @@
     E[c] = m.C[c] + (D > 1e-12 ? Dc / D * x : 0);
     const q = matTVec(m.R, sub(E, m.C));
     if (q[2] >= 0) return null;
-    return [m.cx + m.f * q[0] / -q[2], m.cy + m.f * q[1] / -q[2]];
+    const uv = [m.cx + m.f * q[0] / -q[2], m.cy + m.f * q[1] / -q[2]];
+    return m.warp ? m.warp(uv) : uv;   // optional picture distortion on top of the pinhole model
   }
 
   // -----------------------------------------------------------------

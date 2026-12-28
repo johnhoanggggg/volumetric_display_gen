@@ -166,6 +166,43 @@
     return missed;
   }
 
+  // Smooth picture distortion (cubic in u and v) that a pinhole cannot give,
+  // fitted to what is left of the readings.  Scanning laser projectors have it.
+  const powers = [[0, 0], [1, 0], [0, 1], [2, 0], [1, 1], [0, 2], [3, 0], [2, 1], [1, 2], [0, 3]];
+  function warpFrom(c) {
+    return (q) => {
+      const x = q[0] / W * 2 - 1, y = q[1] / H * 2 - 1; let u = q[0], v = q[1];
+      powers.forEach(([a, b], k) => { const t = Math.pow(x, a) * Math.pow(y, b); u += c[k] * t; v += c[k + 10] * t; });
+      return [u, v];
+    };
+  }
+  function fitWarp(model, observations) {
+    const base = Object.assign({}, model, { warp: null }), n = 20, M = Array.from({ length: n }, (_, i) => { const r = new Array(n + 1).fill(0); r[i] = 1 / 16; return r; });
+    const add = (row, r) => { for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) M[i][j] += row[i] * row[j]; M[i][n] += row[i] * r; } };
+    for (const o of observations) {
+      const q = A.pointToPixel(base, o.point); if (!q) continue;
+      const x = q[0] / W * 2 - 1, y = q[1] / H * 2 - 1, t = powers.map(([a, b]) => Math.pow(x, a) * Math.pow(y, b)), d = [o.uv[0] - q[0], o.uv[1] - q[1]];
+      for (const e of o.dir ? [o.dir] : [[1, 0], [0, 1]]) add(t.map((k) => k * e[0]).concat(t.map((k) => k * e[1])), d[0] * e[0] + d[1] * e[1]);
+    }
+    for (let i = 0; i < n; i++) for (let k = 0; k < n; k++) if (k !== i) { const f = M[k][i] / M[i][i]; for (let j = i; j <= n; j++) M[k][j] -= f * M[i][j]; }
+    return warpFrom(M.map((r, i) => r[n] / r[i]));
+  }
+
+  // Nine patches for tuning the middle of the picture: the clearest dots of
+  // one flat layer near each place, front and back in turn.
+  const places = [[0.5, 0.5], [0.2, 0.5], [0.8, 0.5], [0.5, 0.2], [0.5, 0.8], [0.2, 0.2], [0.8, 0.8], [0.8, 0.2], [0.2, 0.8]];
+  function patch(model, pts, layers, k, keep) {
+    const uv = pts.map((p) => A.pointToPixel(model, p)), set = layers[k % layers.length], c = [places[k][0] * W, places[k][1] * H];
+    const near = [...set].filter((i) => uv[i] && Math.abs(uv[i][0] - c[0]) < 200 && Math.abs(uv[i][1] - c[1]) < 120);
+    return new Set(clearest(uv, near, keep || 24));
+  }
+  // indices with the most room around them on the projector picture
+  function clearest(uv, list, keep) {
+    const g = new Map(), key = (q, a, b) => ((q[0] >> 3) + a) + ',' + ((q[1] >> 3) + b);
+    uv.forEach((q, i) => { if (!q) return; const k = key(q, 0, 0); if (!g.has(k)) g.set(k, []); g.get(k).push(i); });
+    return list.filter((i) => uv[i]).map((i) => { let d = 99; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const j of g.get(key(uv[i], a, b)) || []) if (j !== i) d = Math.min(d, Math.hypot(uv[j][0] - uv[i][0], uv[j][1] - uv[i][1])); return [d, i]; }).sort((a, b) => b[0] - a[0]).slice(0, keep).map((q) => q[1]);
+  }
+
   // Old ProjectorImage.png -> the etched points it was meant to light.  Its
   // 5x5 cell in column i, row j from the TOP was written for ray (i, j).
   function decodeOldImage(conf, pts, cells) {
@@ -187,5 +224,5 @@
     return Object.assign({}, rig, { projector: { position: A.makeModel(rig, { tz: mm }).C, rotation: rig.projector.rotation } });
   }
 
-  return { W, H, parseDxf, parseConfig, findRows, chooseTargets, predictRow, reading, drawPoints, decodeOldImage, backedOff };
+  return { W, H, parseDxf, parseConfig, findRows, chooseTargets, predictRow, reading, drawPoints, warpFrom, fitWarp, patch, clearest, places, decodeOldImage, backedOff };
 });

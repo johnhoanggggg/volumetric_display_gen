@@ -85,14 +85,19 @@ Open `alignment_tool/block.html` in Chrome or Edge and load the two files. The a
 2. Measure at least 16 rows, ideally 24. Readings that disagree with the rest are flagged and left out (up to a fifth of them). A miss of about 10 px usually means the edge of the main cloud was mistaken for the row.
    While you look for rows, the 3D view is also shown in the middle of the projector window, clear of the border, so everything can be done from there. It lights cloud dots in the middle of the block: press `V` to hide it. It hides itself when a finished picture is shown.
    From 8 readings on, the fit also measures the lens (field of view and shifted optical axis), and from 20 the glass. This is not optional: the first real data set, 38 rows, fitted to 3.7 px with position and angle alone and to 0.9 px with the lens included. It gave a field of view of 34 to 35 degrees instead of 38 and an optical axis about 200 px below the middle of the picture.
-3. Show **Front frame** and look from the side: broken lines around the edge of the cloud, all just behind the front face. Then **Clear dots**: 60 well separated dots at that same depth. If both are right the alignment is right. **Front layer** has many more dots and is a test of sharpness as well.
+3. Show **Front frame** and look from the side: broken lines around the edge of the cloud, all just behind the front face. Then **Clear dots**: 60 well separated dots at that same depth. If the frame is right but the clear dots are not, the middle of the picture is off: do the next step. **Front layer** has many more dots and is a test of sharpness as well.
 
    Distance matters for crowding. Every dot has its own 5 px cell only when seen from the lens position the cloud was designed for. In the example block the typical gap to the next dot falls to 3.9 px at 17 mm from that position and 3.3 px at 24 mm; with 2 px of blur, lighting one layer at 24 mm also lights about a thousand dots at other depths, however good the alignment. Within about 10 mm it stays near 5 px. Only the lens position counts for this, not its tilt or field of view.
-4. **Convert an old image** turns an old `ProjectorImage.png` into one that lights the points it was meant to light.
+4. **Tune the middle** (`T`). The rows only measure the rim, and a pinhole lens model carries that inwards. A scanning laser projector such as the Nebra AnyBeam can bend the picture in between. The tool lights nine patches of about 24 clear dots, front and back layer in turn. Nudge each with the arrow keys until, from the side, the dots form one flat sheet, then press `Enter`. It fits a smooth cubic correction on top of the lens model. Simulated with 4 px of hidden bend and 1 to 2 px reading noise, the typical error in the cloud drops from about 3 px to about 1 px.
+
+   Laser projectors need no focusing, but the beam still has a width. If the clear dots are right and dense pictures are not, the beam covers several dots: make the spot smaller with `W`, and move the lens closer to the designed position.
+5. **Convert an old image** turns an old `ProjectorImage.png` into one that lights the points it was meant to light.
 
 **Practise on a virtual block** hides a random projector position so you can learn the routine first.
 
 Simulated on a real 120 x 80 x 30 mm design, with 0.3 degrees of HFOV error, a 5 px lens offset, n = 1.517 instead of 1.50 and 0.2 % scale error: 24 readings light about 92 % of the wanted points (85 % in the worst case) with about 1 % strays. Not yet tried on real glass.
+
+The original display this project follows (James Brown, "Solid State Volumetric Display") uses about 38,000 points with roughly 5 x 6 projector pixels each. The projector is aligned physically on a stack of positioning stages, and the setup was checked by mounting a small camera where the projector goes: from the right spot, the scattered dots line up into a regular grid. A phone camera held at the designed lens position gives the same check for any block made this way.
 
 ## 6. Choosing the resolution
 
