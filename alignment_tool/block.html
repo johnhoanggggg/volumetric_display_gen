@@ -64,7 +64,7 @@ canvas.mini{width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;displ
 <section id="smeas"><h2>Find the rows</h2>
 <div class="now" id="now"></div>
 <p class="soft" style="margin-top:10px">Look from the side. Move the light until a straight row of about 10 dots glows in the layer named above. Scattered dots at mixed depths are the main cloud, so go back outwards.</p>
-<p>The arrow keys move the light, with <kbd>Shift</kbd> for bigger steps. <kbd>W</kbd> widens the light. <kbd>Enter</kbd> records, <kbd>S</kbd> skips, <kbd>Backspace</kbd> goes back.</p>
+<p>The arrow keys move the light the way they point, with <kbd>Shift</kbd> for bigger steps. Only moving across the row changes the reading. Slide along it if just part of the row glows. <kbd>W</kbd> widens the light. <kbd>Enter</kbd> records, <kbd>S</kbd> skips, <kbd>Backspace</kbd> goes back.</p>
 <div class="r"><button id="out">Outwards</button><button id="in">Inwards</button><button id="wide">Width: 3 px</button><button id="rec" class="main">Record</button><button id="skip">Skip</button></div>
 <div id="chips"></div>
 <p id="fit" role="status" style="margin-top:12px"></p></section>
@@ -133,7 +133,7 @@ function solve() {
 }
 function start() {
   S.show = 'line'; S.pred = B.predictRow(model(), S.order[S.at]);
-  const n = count();
+  const n = count(); S.along = 0;
   S.off = S.at in S.reads ? 0 : n < 4 ? 30 : n < 8 ? 8 : 0;
   render();
 }
@@ -144,6 +144,10 @@ function record() {
   S.at = nextOpen(S.at + 1); start();
 }
 const keep = () => { if (!S.truth) try { localStorage.setItem(S.name, JSON.stringify(S.reads)); } catch {} };
+function lineEnds() {
+  const { a, b, dir } = S.pred, L = Math.hypot(b[0] - a[0], b[1] - a[1]), t = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], f = (p) => [0, 1].map((k) => p[k] + dir[k] * S.off + t[k] * S.along);
+  return { a: f(a), b: f(b), dir, t, L };
+}
 function move(d) { if (S.show !== 'line') start(); S.off += d; render(); }
 function back() { const last = Object.keys(S.reads).map(Number).sort((a, b) => S.order.indexOf(S.order[a]) - S.order.indexOf(S.order[b])).pop(); if (last === undefined) return; delete S.reads[last]; keep(); solve(); S.at = last; start(); }
 const label = (r) => `${{ left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' }[r.side]} side, ${r.back ? 'back' : 'front'} layer`;
@@ -151,9 +155,14 @@ function place(r) { const L = r.side === 'left' || r.side === 'right', f = r.at 
 
 function key(e) {
   if (!S.conf || e.ctrlKey || e.metaKey || e.altKey) return;
-  // right and up are the same step, so all four arrows move the light on every row
-  const s = e.shiftKey ? 10 : 1, a = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 }[e.key];
-  if (a) { if (S.show !== 'line') start(); const d = S.pred.dir; move(a * s * Math.sign(Math.abs(d[0]) > Math.abs(d[1]) ? d[0] : d[1])); e.preventDefault(); }
+  const s = e.shiftKey ? 10 : 1, a = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+  if (a) {
+    if (S.show !== 'line') start();
+    // across the row is the measurement; along it only slides the light to cover the row
+    const { dir, t } = lineEnds(), dot = (v) => a[0] * v[0] + a[1] * v[1], d = dot(dir), l = dot(t);
+    if (Math.abs(d) > Math.abs(l)) move(Math.sign(d) * s); else { S.along = Math.max(-50, Math.min(50, S.along + Math.sign(l) * s)); render(); }
+    e.preventDefault();
+  }
   else if (e.key === 'Enter' && !/^(BUTTON|INPUT)$/.test(e.target.tagName)) { record(); e.preventDefault(); }
   else if (e.key === 'Backspace') { back(); e.preventDefault(); }
   else if (e.key === 's' || e.key === 'S') skip();
@@ -177,7 +186,7 @@ function draw() {
     g.fillStyle = '#fff'; g.fillRect(500, 160, 70, 400); g.fillRect(500, 160, 270, 70); g.fillRect(500, 330, 200, 70);
     const d = g.getImageData(0, 0, W, H).data; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[((H - 1 - y) * W + x) * 4]) mask[y * W + x] = 1;
   } else if (S.show === 'line' && S.pred) {
-    const { a, b, dir } = S.pred, r = S.wide / 2, L = Math.hypot(b[0] - a[0], b[1] - a[1]), t = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], o = [a[0] + dir[0] * S.off, a[1] + dir[1] * S.off];
+    const { a: o, dir, t, L } = lineEnds(), r = S.wide / 2;
     const xs = [o[0], o[0] + t[0] * L], ys = [o[1], o[1] + t[1] * L], g = r + 2;
     for (let y = Math.max(0, Math.floor(Math.min(...ys) - g)); y <= Math.min(H - 1, Math.max(...ys) + g); y++) for (let x = Math.max(0, Math.floor(Math.min(...xs) - g)); x <= Math.min(W - 1, Math.max(...xs) + g); x++) {
       const p = x + 0.5 - o[0], q = y + 0.5 - o[1], n = p * dir[0] + q * dir[1], l = p * t[0] + q * t[1];
@@ -260,8 +269,8 @@ function view() {
   g.font = '500 14px system-ui,sans-serif'; g.textAlign = 'center'; g.fillStyle = '#a9c9c4'; const f = pr([0, -hy, hz]); g.fillText('front, facing the projector', f[0], f[1] + 20);
   if (S.show === 'line' && S.pred) {
     // the sheet of light itself, so every key press visibly moves something
-    const lm = S.truth ? A.makeModel(S.rig, S.truth) : model(), { a, b, dir } = S.pred, c = S.colour.join(','), q = [];
-    for (const [e, z] of [[a, hz], [b, hz], [b, -hz], [a, -hz]]) { const ray = A.pixelToRay(lm, e[0] + dir[0] * S.off, e[1] + dir[1] * S.off); if (ray) q.push(pr(V.add(ray.entry, V.mul(ray.dir, (z - ray.entry[2]) / ray.dir[2])))); }
+    const lm = S.truth ? A.makeModel(S.rig, S.truth) : model(), { a, b } = lineEnds(), c = S.colour.join(','), q = [];
+    for (const [e, z] of [[a, hz], [b, hz], [b, -hz], [a, -hz]]) { const ray = A.pixelToRay(lm, e[0], e[1]); if (ray) q.push(pr(V.add(ray.entry, V.mul(ray.dir, (z - ray.entry[2]) / ray.dir[2])))); }
     if (q.length === 4) { g.beginPath(); q.forEach((k, i) => (i ? g.lineTo(...k) : g.moveTo(...k))); g.closePath(); g.fillStyle = `rgba(${c},.22)`; g.fill(); g.strokeStyle = `rgba(${c},.8)`; g.lineWidth = 1.5; g.stroke(); }
   }
   if (S.show === 'line') { const r = S.order[S.at]; g.strokeStyle = '#8fd6ff'; g.lineWidth = 2; const a = pr(r.points[0]), b = pr(r.points[r.points.length - 1]), n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ox = -(b[1] - a[1]) / n * 7, oy = (b[0] - a[0]) / n * 7; g.beginPath(); g.moveTo(a[0] + ox, a[1] + oy); g.lineTo(b[0] + ox, b[1] + oy); g.lineTo(b[0] - ox, b[1] - oy); g.lineTo(a[0] - ox, a[1] - oy); g.closePath(); g.stroke(); }
@@ -280,7 +289,7 @@ function render() {
   $('pos').hidden = S.show !== 'line' || !S.pred;
   if (S.pred) {
     const d = S.pred.dir, side = Math.abs(d[0]) > Math.abs(d[1]), o = S.off, inward = side ? (d[0] > 0 ? '←' : '→') : (d[1] > 0 ? '↓' : '↑');
-    $('pos').innerHTML = `Light is <b>${Math.abs(o)} px ${o < 0 ? 'inside' : o > 0 ? 'outside' : 'from'}</b> the expected place. <kbd>${inward}</kbd> moves it inwards.`;
+    $('pos').innerHTML = `Light is <b>${Math.abs(o)} px ${o < 0 ? 'inside' : o > 0 ? 'outside' : 'from'}</b> the expected place. <kbd>${inward}</kbd> moves it inwards. ${side ? '<kbd>↑</kbd> <kbd>↓</kbd>' : '<kbd>←</kbd> <kbd>→</kbd>'} slide it along the row.`;
   }
   const n = count(), r = S.order[S.at], fitOk = n >= NEED && S.fit.rms < 1.6, bad = Object.entries(S.err || {}).filter(([i, e]) => i in S.reads && n >= 8 && e > Math.max(2.5, 2.5 * S.fit.rms));
   $('now').innerHTML = `<b>${label(r)}, ${place(r)}</b><span class="soft">${S.show === 'line' ? `Row ${S.at + 1} of ${S.order.length}. ` : 'Paused. Press Enter to go back to this row. '}${n} recorded, ${n < NEED ? NEED - n + ' more needed' : n < GOOD ? 'enough to try, ' + (GOOD - n) + ' more is better' : 'plenty'}.</span>`;
