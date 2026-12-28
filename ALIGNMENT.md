@@ -110,6 +110,17 @@ The original display this project follows (James Brown, "Solid State Volumetric 
 
 Simulated with a hidden pose, lens, glass and picture-bend error, a ball drawn 2 mm off position lights 0 % wrong dots (worst run 2 %) for a 4.6 px beam. The older block lights 23 to 36 % (worst 51 %), even after tuning. The price is fewer dots (13,864 against 35,280) and a slightly smaller image, about 87 x 46 mm at the front and 96 x 50 mm at the back. None of this has been etched yet.
 
+**Working up in resolution.** The second argument sets the spacing: `node alignment_tool/design_block.js <folder> 5`. Rows, crosses and guide lines stay the same, so the alignment steps do too. Wrong dots lit when drawing a ball, as a share of its dots, simulated with the projector 0.5 to 3 mm off (typical run, worst run in brackets):
+
+| Spacing | Picture dots | Beam 4.6 px | Beam 6.4 px |
+|---|---|---|---|
+| 7 px | 13,864 | 0 % (0) | 0 % (0.5) |
+| 6 px | 18,826 | 0 % (0) | 0 % (3) |
+| 5 px | 26,976 | 0 % (2) | 0 to 8 % (23) |
+| 4.5 px | 33,267 | 0 to 2 % (8) | 12 to 26 % (63) |
+
+The beam width is the limit, not the alignment, and it has not been measured. 6 px is the sensible first order. Cloud dots stay at least 0.31 mm apart at 4.5 px.
+
 ## 7. Choosing the resolution
 
 * After the pose solve, the residual error is under ~1 px. A point every 3–5 px with a ~1 px laser spot is therefore safe.

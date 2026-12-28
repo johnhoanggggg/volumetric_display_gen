@@ -1,7 +1,7 @@
 // ===================================================================
 // DESIGN A BLOCK THAT IS EASY TO ALIGN
 // ===================================================================
-//   node alignment_tool/design_block.js [output folder]
+//   node alignment_tool/design_block.js [output folder] [dot spacing in px, default 7]
 //
 // Writes EasyAlignBlock.dxf (for the etching shop: same axes, metres and
 // outline as volemetric_display_gen.py) and EasyAlignBlock_config.json
@@ -102,7 +102,7 @@
   }
 
   // Depths: every 8 x 8 group of beams uses the whole depth evenly, then swaps
-  // depths inside the group so that no two dots come within 5.5 px of each other
+  // depths inside the group so that no two dots come within 5.5 px (less for finer blocks) of each other
   // when the projector sits tolerance_mm off in any direction.
   function arrange(site, o, m, ray, zAt, K, rnd) {
     const N = site.length, sp = o.spacing_px, a = o.tolerance_mm, tile = new Map(), z = new Int16Array(N), mates = [];
@@ -118,7 +118,7 @@
     const grid = new Map(), key = (q, i, j) => ((q[0] >> 4) + i) * 1000 + (q[1] >> 4) + j, reach = Math.min(26, 2.6 * sp + 6);
     site.forEach((q, i) => { const k = key(q, 0, 0); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(i); });
     const near = site.map((q, i) => { const r = []; for (let c = -2; c <= 2; c++) for (let d = -2; d <= 2; d++) for (const j of grid.get(key(q, c, d)) || []) if (j !== i && Math.hypot(site[j][0] - q[0], site[j][1] - q[1]) < reach) r.push(j); return r; });
-    const lim = 5.5, P = [0, 0], Q = [0, 0];
+    const lim = o.apart_px || Math.min(5.5, 0.85 * sp), P = [0, 0], Q = [0, 0];
     const cost = (i, k, skip) => { let c = 0; for (const t of table) { where(t, i, k, P); for (const j of near[i]) { if (j === skip) continue; where(t, j, z[j], Q); const x = P[0] - Q[0], y = P[1] - Q[1], d = x * x + y * y; if (d < lim * lim) c += (lim - Math.sqrt(d)) ** 2; } } return c; };
     for (let s = 0; s < o.sweeps; s++) for (let i = 0; i < N; i++) {
       const c = cost(i, z[i]); if (c < 0.3) continue;
@@ -137,7 +137,7 @@
 });
 
 if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
-  const fs = require('fs'), path = require('path'), out = process.argv[2] || '.', d = module.exports.design();
+  const fs = require('fs'), path = require('path'), out = process.argv[2] || '.', d = module.exports.design(process.argv[3] ? { spacing_px: +process.argv[3] } : {});
   fs.writeFileSync(path.join(out, 'EasyAlignBlock.dxf'), module.exports.toDxf(d.points));
   fs.writeFileSync(path.join(out, 'EasyAlignBlock_config.json'), JSON.stringify(d.config, null, 1));
   console.log(`${d.points.length} points: ${d.config.design.cloud.count} in the cloud, ${d.config.design.rows.length} rows, ${d.config.design.guides.length} guide lines`);
