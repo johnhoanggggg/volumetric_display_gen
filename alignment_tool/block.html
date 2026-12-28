@@ -34,14 +34,13 @@ kbd{font:600 13px/1 ui-monospace,Menlo,monospace;border:1px solid #47696b;border
 #chips button{min-height:36px;padding:4px 10px;font-size:13px}
 #chips .off{border-color:var(--bad);color:var(--bad)}
 ul{margin:0 0 10px;padding-left:20px}
+#pos{position:absolute;left:20px;bottom:16px;background:var(--deep);border-radius:8px;padding:10px 14px;pointer-events:none;max-width:calc(100% - 40px)}#pos b{font-variant-numeric:tabular-nums}
 canvas.mini{width:100%;aspect-ratio:16/9;background:#000;border-radius:6px;display:block}
-label.i{display:flex;gap:8px;align-items:center;min-height:44px}
-select{font-family:inherit;font-size:16px;min-height:44px;background:#12363a;color:#eef7f4;border:1px solid #47696b;border-radius:8px;padding:6px 10px}
 </style>
 </head>
 <body>
 <main>
-<div class="stage"><canvas id="view" role="img" aria-label="3D view of the block showing which row of points to look for"></canvas><div id="cap"></div></div>
+<div class="stage"><canvas id="view" role="img" aria-label="3D view of the block showing which row of points to look for"></canvas><div id="cap"></div><div id="pos" hidden></div></div>
 <div class="panel">
 <h1>Align an etched block</h1>
 
@@ -53,7 +52,7 @@ select{font-family:inherit;font-size:16px;min-height:44px;background:#12363a;col
 
 <div id="rest" hidden style="display:grid;gap:26px">
 <section id="sproj"><h2>Projector</h2>
-<div class="r"><button id="open">Open projector window</button><label class="i">Light <select id="colour"><option value="0,255,0">Green</option><option value="255,255,255">White</option><option value="255,0,0">Red</option></select></label></div>
+<div class="r"><button id="open">Open projector window</button></div><div class="r" id="colour" role="group" aria-label="Light colour" style="margin-top:8px"><button data-c="0,255,0" aria-pressed="true">Green</button><button data-c="255,255,255" aria-pressed="false">White</button><button data-c="255,0,0" aria-pressed="false">Red</button></div>
 <p id="pstat" class="soft" role="status" style="margin-top:10px">Drag the window onto the projector, click it and press F to fill the screen.</p></section>
 
 <section id="splace"><h2>Rough placement</h2>
@@ -65,7 +64,7 @@ select{font-family:inherit;font-size:16px;min-height:44px;background:#12363a;col
 <section id="smeas"><h2>Find the rows</h2>
 <div class="now" id="now"></div>
 <p class="soft" style="margin-top:10px">Look from the side. Move the light until a straight row of about 10 dots glows in the layer named above. Scattered dots at mixed depths are the main cloud, so go back outwards.</p>
-<p><kbd>← →</kbd> or <kbd>↑ ↓</kbd> move, with <kbd>Shift</kbd> for bigger steps. <kbd>W</kbd> widens the light. <kbd>Enter</kbd> records, <kbd>S</kbd> skips, <kbd>Backspace</kbd> goes back.</p>
+<p>The arrow keys move the light, with <kbd>Shift</kbd> for bigger steps. <kbd>W</kbd> widens the light. <kbd>Enter</kbd> records, <kbd>S</kbd> skips, <kbd>Backspace</kbd> goes back.</p>
 <div class="r"><button id="out">Outwards</button><button id="in">Inwards</button><button id="wide">Width: 3 px</button><button id="rec" class="main">Record</button><button id="skip">Skip</button></div>
 <div id="chips"></div>
 <p id="fit" role="status" style="margin-top:12px"></p></section>
@@ -88,7 +87,7 @@ select{font-family:inherit;font-size:16px;min-height:44px;background:#12363a;col
 const A = window.AlignmentCore, B = window.BlockCore, V = A._vec, $ = (i) => document.getElementById(i);
 const W = 1280, H = 720, BACK = 15, NEED = 16, GOOD = 24;
 const POSE = ['tx', 'ty', 'tz', 'rx', 'ry', 'rz'];
-const S = { cfg: null, dxf: null, conf: null, pts: null, rig: null, rows: [], order: [], reads: {}, at: 0, off: 0, wide: 3, show: 'black', fit: null, truth: null, sets: {}, wanted: null, name: 'block' };
+const S = { cfg: null, dxf: null, conf: null, pts: null, rig: null, rows: [], order: [], reads: {}, at: 0, off: 0, wide: 3, show: 'black', fit: null, truth: null, sets: {}, wanted: null, name: 'block', colour: [0, 255, 0] };
 const mask = new Uint8Array(W * H);
 
 /* ---------- loading ---------- */
@@ -151,10 +150,11 @@ const label = (r) => `${{ left: 'Left', right: 'Right', top: 'Top', bottom: 'Bot
 function place(r) { const L = r.side === 'left' || r.side === 'right', f = r.at / (L ? H : W); return L ? (f < 0.35 ? 'lower part' : f > 0.65 ? 'upper part' : 'middle') : (f < 0.35 ? 'left part' : f > 0.65 ? 'right part' : 'middle'); }
 
 function key(e) {
-  if (!S.conf || /^(INPUT|SELECT)$/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
-  const s = e.shiftKey ? 10 : 1, a = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
-  if (a) { const d = S.pred ? a[0] * S.pred.dir[0] + a[1] * S.pred.dir[1] : 0; if (Math.abs(d) > 0.5) move(Math.sign(d) * s); e.preventDefault(); }
-  else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { record(); e.preventDefault(); }
+  if (!S.conf || e.ctrlKey || e.metaKey || e.altKey) return;
+  // right and up are the same step, so all four arrows move the light on every row
+  const s = e.shiftKey ? 10 : 1, a = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 1, ArrowDown: -1 }[e.key];
+  if (a) { if (S.show !== 'line') start(); const d = S.pred.dir; move(a * s * Math.sign(Math.abs(d[0]) > Math.abs(d[1]) ? d[0] : d[1])); e.preventDefault(); }
+  else if (e.key === 'Enter' && !/^(BUTTON|INPUT)$/.test(e.target.tagName)) { record(); e.preventDefault(); }
   else if (e.key === 'Backspace') { back(); e.preventDefault(); }
   else if (e.key === 's' || e.key === 'S') skip();
   else if (e.key === 'w' || e.key === 'W') widen();
@@ -188,13 +188,13 @@ function draw() {
 let popup = null;
 const frame = document.createElement('canvas'); frame.width = W; frame.height = H;
 function paint() {
-  const g = frame.getContext('2d'), d = g.createImageData(W, H), c = $('colour').value.split(',').map(Number);
+  const g = frame.getContext('2d'), d = g.createImageData(W, H), c = S.colour;
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const o = ((H - 1 - y) * W + x) * 4, on = mask[y * W + x]; d.data[o] = on * c[0]; d.data[o + 1] = on * c[1]; d.data[o + 2] = on * c[2]; d.data[o + 3] = 255; }
   g.putImageData(d, 0, 0);
   $('mini').getContext('2d').drawImage(frame, 0, 0);
   if (popup && !popup.closed) { const k = popup.document.getElementById('c'); if (k) k.getContext('2d').drawImage(frame, 0, 0); }
 }
-$('colour').onchange = paint;
+$('colour').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; S.colour = b.dataset.c.split(',').map(Number); for (const k of $('colour').children) k.setAttribute('aria-pressed', k === b); paint(); view(); };
 $('open').onclick = () => {
   popup = window.open('', 'projector', 'width=1000,height=600');
   if (!popup) { $('pstat').textContent = 'The browser blocked the window. Allow pop-ups for this page and try again.'; $('pstat').className = 'warn'; return; }
@@ -258,11 +258,17 @@ function view() {
   const E = [hz, -hz].flatMap((z) => [[-hx, -hy], [hx, -hy], [hx, hy], [-hx, hy]].map(([x, y]) => pr([x, y, z])));
   g.strokeStyle = 'rgba(200,235,228,.6)'; g.lineWidth = 1.2; g.beginPath(); for (const [a, b] of [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) { g.moveTo(...E[a]); g.lineTo(...E[b]); } g.stroke();
   g.font = '500 14px system-ui,sans-serif'; g.textAlign = 'center'; g.fillStyle = '#a9c9c4'; const f = pr([0, -hy, hz]); g.fillText('front, facing the projector', f[0], f[1] + 20);
+  if (S.show === 'line' && S.pred) {
+    // the sheet of light itself, so every key press visibly moves something
+    const lm = S.truth ? A.makeModel(S.rig, S.truth) : model(), { a, b, dir } = S.pred, c = S.colour.join(','), q = [];
+    for (const [e, z] of [[a, hz], [b, hz], [b, -hz], [a, -hz]]) { const ray = A.pixelToRay(lm, e[0] + dir[0] * S.off, e[1] + dir[1] * S.off); if (ray) q.push(pr(V.add(ray.entry, V.mul(ray.dir, (z - ray.entry[2]) / ray.dir[2])))); }
+    if (q.length === 4) { g.beginPath(); q.forEach((k, i) => (i ? g.lineTo(...k) : g.moveTo(...k))); g.closePath(); g.fillStyle = `rgba(${c},.22)`; g.fill(); g.strokeStyle = `rgba(${c},.8)`; g.lineWidth = 1.5; g.stroke(); }
+  }
   if (S.show === 'line') { const r = S.order[S.at]; g.strokeStyle = '#8fd6ff'; g.lineWidth = 2; const a = pr(r.points[0]), b = pr(r.points[r.points.length - 1]), n = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ox = -(b[1] - a[1]) / n * 7, oy = (b[0] - a[0]) / n * 7; g.beginPath(); g.moveTo(a[0] + ox, a[1] + oy); g.lineTo(b[0] + ox, b[1] + oy); g.lineTo(b[0] - ox, b[1] - oy); g.lineTo(a[0] - ox, a[1] - oy); g.closePath(); g.stroke(); }
   else if (S.show === 'points' && !lit) { g.fillStyle = '#8fd6ff'; for (const i of S.wanted) { const q = pr(S.pts[i]); g.fillRect(q[0] - 1, q[1] - 1, 2.5, 2.5); } }
   if (lit) { const z = lit.length > 5000 ? 1.4 : 3; for (const i of lit) { g.fillStyle = S.show === 'points' && !S.wanted.has(i) ? '#ff7355' : '#fff0b5'; const q = pr(S.pts[i]); g.fillRect(q[0] - z / 2, q[1] - z / 2, z, z); } }
   const L = S.show === 'line' ? 'The blue box marks the row to look for.' : S.show === 'points' ? (lit ? '' : 'These points should glow.') : '';
-  let t = S.truth ? 'Practice block. Cream dots are glowing. ' + L : L;
+  let t = S.truth ? 'Practice block. The coloured sheet is the light, cream dots are glowing. ' + L : L;
   if (lit && S.show === 'points') { const ok = lit.filter((i) => S.wanted.has(i)).length; t = `Practice block: ${ok} of ${S.wanted.size} wanted points glow, ${lit.length - ok} others.`; S.score = [ok, S.wanted.size, lit.length - ok]; }
   $('cap').innerHTML = (S.show === 'line' ? `<b>${label(S.order[S.at])}, ${place(S.order[S.at])}</b>` : '') + t;
 }
@@ -271,6 +277,11 @@ addEventListener('resize', view);
 /* ---------- text ---------- */
 function render() {
   draw(); paint(); view();
+  $('pos').hidden = S.show !== 'line' || !S.pred;
+  if (S.pred) {
+    const d = S.pred.dir, side = Math.abs(d[0]) > Math.abs(d[1]), o = S.off, inward = side ? (d[0] > 0 ? '←' : '→') : (d[1] > 0 ? '↓' : '↑');
+    $('pos').innerHTML = `Light is <b>${Math.abs(o)} px ${o < 0 ? 'inside' : o > 0 ? 'outside' : 'from'}</b> the expected place. <kbd>${inward}</kbd> moves it inwards.`;
+  }
   const n = count(), r = S.order[S.at], fitOk = n >= NEED && S.fit.rms < 1.6, bad = Object.entries(S.err || {}).filter(([i, e]) => i in S.reads && n >= 8 && e > Math.max(2.5, 2.5 * S.fit.rms));
   $('now').innerHTML = `<b>${label(r)}, ${place(r)}</b><span class="soft">${S.show === 'line' ? `Row ${S.at + 1} of ${S.order.length}. ` : 'Paused. Press Enter to go back to this row. '}${n} recorded, ${n < NEED ? NEED - n + ' more needed' : n < GOOD ? 'enough to try, ' + (GOOD - n) + ' more is better' : 'plenty'}.</span>`;
   $('wide').textContent = `Width: ${S.wide} px`;
