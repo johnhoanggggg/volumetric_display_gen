@@ -97,7 +97,7 @@ Open `alignment_tool/block.html` in Chrome or Edge and load the two files. The a
 
 Simulated on a real 120 x 80 x 30 mm design, with 0.3 degrees of HFOV error, a 5 px lens offset, n = 1.517 instead of 1.50 and 0.2 % scale error: 24 readings light about 92 % of the wanted points (85 % in the worst case) with about 1 % strays. Not yet tried on real glass.
 
-The original display this project follows (James Brown, "Solid State Volumetric Display") uses about 38,000 points with roughly 5 x 6 projector pixels each. The projector is aligned physically on a stack of positioning stages, and the setup was checked by mounting a small camera where the projector goes: from the right spot, the scattered dots line up into a regular grid. A phone camera held at the designed lens position gives the same check for any block made this way.
+The original display this project follows (James Brown, "Solid State Volumetric Display") uses about 38,000 points. On a 1280 x 720 picture that is at most 24 pixels per point, about 5 x 5 (a Hackaday commenter's "like 5 x 6" cannot be exact: it would need more pixels than the picture has). The projector is aligned physically on a stack of positioning stages, and the setup was checked by mounting a small camera where the projector goes: from the right spot, the scattered dots line up into a regular grid. A phone camera held at the designed lens position gives the same check for any block made this way.
 
 ## 6. A block that is easy to align
 
